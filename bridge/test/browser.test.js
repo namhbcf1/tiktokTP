@@ -970,7 +970,8 @@ test('all bridge/app JS modules have zero undeclared cross-module symbol referen
         const after = code.slice(m.index + sym.length, m.index + sym.length + 40).trimStart();
         const before = code.slice(Math.max(0, m.index - 10), m.index).trimEnd();
         const prevCh = before[before.length - 1] || '';
-        if (/^\([^()]*\)\s*\{/.test(after) && (prevCh === '{' || prevCh === ',' || prevCh === '}')) {
+        // Also allow `async name(...) {` / `get name() {` object-literal method declarations.
+        if (/^\([^()]*\)\s*\{/.test(after) && (prevCh === '{' || prevCh === ',' || prevCh === '}' || /\basync\s*$/.test(before))) {
           continue;
         }
         missing.push(sym);

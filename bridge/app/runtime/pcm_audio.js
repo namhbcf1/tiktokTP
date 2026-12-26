@@ -82,7 +82,7 @@ function createPcmAudioReceiver({
   logger = () => {},
   host,
   portBase,
-}) {
+} = {}) {
   const endpoint = resolveRouterEndpoint(slot, channel, portBase);
   const port = endpoint.port;
   const connectHost = host || endpoint.host || '127.0.0.1';

@@ -1488,7 +1488,9 @@ mod tests {
             program: PathBuf::from("node"),
             args: vec!["-e".into(), node_script.into()],
             extra_env: Vec::new(),
-            connect_timeout: Duration::from_secs(5),
+            // Generous startup budget: GitHub Windows runners can be slow while many workspace
+            // test binaries compile/run in parallel and spawn the mock Node bridge.
+            connect_timeout: Duration::from_secs(20),
         })
         .expect("spawn mock bridge");
 
