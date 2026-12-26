@@ -1,0 +1,34 @@
+# Rust build outputs, local logs and generated packages
+/target/
+/reference-js/rust/*/target/
+/reference-js/rust/*/pkg/
+*.log
+check-log.txt
+clippy-log.txt
+test-log.txt
+
+# Dependencies and generated protocol data
+node_modules/
+/bridge/proto/mediasdk_proto.json
+__pycache__/
+*.pyc
+
+# Local engine, profiles and Windows shortcuts
+/.runtime/
+/.userdata/
+/parfaitlog/
+/TikTok Studio Lite.lnk
+/TikTok LIVE Studio Lite.lnk
+/tiktokTP.lnk
+/tiktokTP.exe
+
+# Local development tools
+/.claude/
+/.vscode/
+/.idea/
+
+# Local release/update artifacts (raw executable is attached by CI, not committed)
+*.bak
+*.old
+*.new
+/dist/

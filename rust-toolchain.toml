@@ -1,0 +1,7 @@
+[toolchain]
+# The GPUI Kit control center (gpui-kit 1.1 / gpui 0.3) pulls dependencies that
+# require Rust >= 1.91, so the fork tracks stable instead of upstream's 1.88 pin.
+# `cargo +stable` / CI stable builds are the supported toolchain.
+channel = "stable"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
