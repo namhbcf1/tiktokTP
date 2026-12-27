@@ -1,6 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod app;
+mod embedded_payload;
 mod gpui_shell;
 mod obs_icons;
 mod obs_model;

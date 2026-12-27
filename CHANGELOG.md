@@ -2,6 +2,15 @@
 
 All notable changes to **TikTok LIVE Studio Lite** are documented in this file.
 
+## [v1.8.1] — tiktokTP.exe tự chứa payload bridge, chạy độc lập trên máy mới
+
+- Sửa lỗi trên máy khác: `Copying .\bridge\app\bridge.js to .\.runtime_staging-….resources\app\bridge.js: The system cannot find the path specified. (os error 3)`. Nguyên nhân: exe trần không có thư mục `bridge\app` + `scripts\extract_mediasdk_proto.js` bên cạnh nên `resolve_project_root()` rơi về `"."`.
+- Nhúng payload bootstrap vào `tiktokTP.exe` lúc build (`build.rs` + `crates/studio-app/src/embedded_payload.rs`): toàn bộ `bridge/app` cần thiết (bridge.js, protocol_core.js, browser_source_preload.js, rpc/, protocol/, runtime/, node_modules/protobufjs, node_modules/long), `scripts/extract_mediasdk_proto.js` và `bridge/stage_runtime.ps1` — 149 file, ~4.66 MB.
+- `resolve_project_root()`: bản dev có `bridge` cạnh cwd/exe/`TTL_PROJECT_ROOT` vẫn dùng như cũ; nếu không có, exe tự materialize payload vào `%LOCALAPPDATA%\tiktokTP\app` (ghi atomic từng file, marker `.payload-version` theo phiên bản app) rồi dùng thư mục đó làm project root để tải/cài engine online vào `<root>\.runtime` và đồng bộ bridge. Nếu LOCALAPPDATA không ghi được sẽ thử `tiktokTP-data` cạnh exe.
+- Exe release to thêm ~4.4 MB (43.9 MB → 48.3 MB local build).
+- CI/Release: thêm bước `actions/setup-node` + `npm ci --omit=dev` trong `bridge/app` trước các bước cargo (vì `node_modules` bị gitignore nhưng `build.rs` cần `protobufjs`/`long` để nhúng).
+- Kiểm thử: `embedded_payload` 2/2 pass; `cargo clippy -p tiktok-studio-lite --all-targets -- -D warnings` sạch; chạy exe trần trong thư mục trống với LOCALAPPDATA cô lập → payload 149 file/4.66 MB được tạo, engine 1.41.2 tự tải online từ TikTok CDN và cài hoàn chỉnh (`.runtime` 452 file/630.8 MB, có `bridge.js`, `proto/mediasdk_proto.json`, `runtime/pcm_audio.js`, `node_modules/protobufjs`), lần chạy thứ 2 mở studio bình thường không còn hộp thoại Engine Setup/lỗi copy bridge.
+
 ## [v1.8.0] — Discord voice (chỉ tiếng, bot chính thức)
 
 - **Settings → Discord** trong studio tiktokTP (P1/P2/P3): nhập **Bot Token**, **Server (Guild) ID**, **Voice Channel ID**; nút **Lưu cấu hình**, **Vào kênh voice**, **Rời kênh**; hiển thị trạng thái (`Đã dừng` / `Đang kết nối` / `Đang phát` / `Lỗi`), tên bot và số giây tiếng đã nhận từ router.

@@ -36,6 +36,14 @@ jobs:
           workspaces: "."
           key: tiktoktp-release
 
+      - name: Setup Node (for the bridge payload embedded into tiktokTP.exe)
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+      - name: Install bridge production dependencies
+        working-directory: bridge/app
+        run: npm ci --omit=dev
+
       - name: Run updater unit tests (release)
         run: cargo test --release --locked -p tiktok-studio-lite updater::tests
 

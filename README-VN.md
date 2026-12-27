@@ -16,7 +16,7 @@ Mỗi bản phát hành tại [Releases](https://github.com/namhbcf1/tiktokTP/re
 | `latest.json` | Manifest cho tính năng tự động cập nhật trong ứng dụng (`version`, `tag`, `url`, `sha256`, `size`, `notes`) |
 | `SHA256SUMS.txt` | Mã băm SHA-256 để kiểm tra thủ công |
 
-> **Lưu ý:** `tiktokTP.exe` trong Releases là **tệp thực thi trần**, không phải bộ cài đặt. Ứng dụng cần thư mục `bridge/`, runtime TikTok LIVE Studio (`.runtime`) và cấu hình đi kèm để chạy đầy đủ. Nếu bạn đang có sẵn bản cài đặt đang dùng, hãy để tính năng tự động cập nhật thay `tiktokTP.exe` trong thư mục cài đặt; không xóa `.runtime`, `.userdata` hoặc dữ liệu bridge. Người dùng mới nên cài nền tảng từ bản phát hành upstream trước, sau đó cập nhật lên `tiktokTP`.
+> **Lưu ý:** từ **v1.8.1**, `tiktokTP.exe` là **một tệp duy nhất tự chứa payload bridge** (bridge JS, script trích schema MediaSDK, stage_runtime.ps1 đã nhúng trong exe). Trên máy mới không có workspace, chỉ cần đặt `tiktokTP.exe` vào một thư mục ghi được (ví dụ `Desktop\tiktokTP\`) rồi chạy: exe tự giải nén payload vào `%LOCALAPPDATA%\tiktokTP\app` và tải engine TikTok trực tuyến vào `%LOCALAPPDATA%\tiktokTP\app\.runtime` khi bạn bấm **Download** trong hộp thoại TikTok LIVE Engine Setup. Bản cài cũ có sẵn `.runtime`/`bridge` vẫn được dùng như trước; không cần chép thư mục `src` của máy dev.
 
 ### Cách hoạt động
 
@@ -37,7 +37,9 @@ Mỗi bản phát hành tại [Releases](https://github.com/namhbcf1/tiktokTP/re
 | `tiktokTP.exe --profile=1` (hoặc `2`, `3`) | Mở studio egui hiện có cho hồ sơ tương ứng (P1/P2/P3) |
 | `tiktokTP.exe --self-check` | Chạy kiểm tra headless, không mở giao diện |
 
-## Tính năng của bản fork v1.8.0
+## Tính năng của bản fork v1.8.1
+
+- **Exe tự chứa, chạy độc lập trên máy mới**: `tiktokTP.exe` nhúng sẵn payload bridge (~4.7 MB), tự giải nén vào `%LOCALAPPDATA%\tiktokTP\app` khi không có workspace bên cạnh và tải engine TikTok online; không cần chép thư mục `src`/`.runtime` từ máy khác. Bản dev có `bridge/` cạnh exe vẫn giữ nguyên hành vi cũ.
 
 - **Trung tâm điều khiển GPUI Kit**: cửa sổ tối gọn với 3 thẻ hồ sơ, hiển thị trạng thái thật của từng phiên (`tiktokTP [P1]`…), nút mở/focus phiên, mở cả 3 phiên, trạng thái engine và phiên bản ứng dụng.
 - **Đa hồ sơ P1/P2/P3**: mỗi hồ sơ có tiến trình, cửa sổ và dữ liệu người dùng riêng (P2/P3 dùng `.userdata/profiles/pN`); vẫn giữ tương thích dữ liệu P1.

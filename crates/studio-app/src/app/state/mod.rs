@@ -315,7 +315,11 @@ pub(crate) fn resolve_project_root() -> PathBuf {
             cur = dir.parent();
         }
     }
-    PathBuf::from(".")
+    // Bare release exe on a fresh machine (no workspace next to it): unpack the
+    // bridge/scripts payload embedded in the exe into a writable per-user
+    // directory and use that as the project root, so the engine can still be
+    // downloaded/staged and bridge sync still finds `bridge/app`.
+    crate::embedded_payload::ensure_payload().unwrap_or_else(|| PathBuf::from("."))
 }
 
 pub(in crate::app) fn now_unix_ms() -> i64 {
