@@ -2,6 +2,14 @@
 
 All notable changes to **TikTok LIVE Studio Lite** are documented in this file.
 
+## [v1.9.0] — Nút "Báo lỗi" gửi lên Cloudflare
+
+- Thêm module `app/error_report.rs`: nút **Báo lỗi** trên thanh trạng thái studio (cạnh tài khoản/bánh răng) và mục **Help → Report Error to Cloudflare...**. Bấm là gửi ngay lên worker Cloudflare dùng chung `https://lanstream-logs.bangachieu2.workers.dev/api/ingest` (role `tiktokTP`, app_version, host).
+- Nội dung gửi: lỗi hiện tại (`error_banner`, event `ErrorBanner`), **toàn bộ dòng ERROR/WARN** trong 3 file studio-lite log mới nhất (tối đa 40 dòng/file) và **các dòng ERROR/FATAL** trong 3 file log MediaSDK mới nhất (`server_sdkv2`/`server`/`client`, tối đa 30 dòng/file), kèm `last_trace` của studio, slot, đường dẫn, phiên bản engine đã stage. Tối đa 100 event, body ≤ 245 KiB (tự cắt bớt event cũ nếu quá lớn).
+- Che dữ liệu nhạy cảm trước khi gửi: query string sau `?` (RTMP token…) và giá trị sau các khóa token/cookie/sessionid/session_id/stream_key/signature/secret/password/auth/sig… (unit test riêng).
+- Gửi nền bằng luồng riêng + WinHTTP POST (`updater::winhttp_https_post_json`, timeout 12 s), nút đổi thành "Đang gửi...", kết quả hiện cạnh nút (xanh/đỏ) và trong tooltip; lỗi mạng hiển thị "Gửi báo lỗi thất bại: …".
+- Kiểm thử: `cargo test -p tiktok-studio-lite error_report` pass (2 test thường + 1 test `#[ignore]` gửi thật đã chạy: "Đã gửi báo lỗi lên Cloudflare (17 sự kiện, HTTP 200)"). Ảnh UI: `perf/report-button.png`.
+
 ## [v1.8.1] — tiktokTP.exe tự chứa payload bridge, chạy độc lập trên máy mới
 
 - Sửa lỗi trên máy khác: `Copying .\bridge\app\bridge.js to .\.runtime_staging-….resources\app\bridge.js: The system cannot find the path specified. (os error 3)`. Nguyên nhân: exe trần không có thư mục `bridge\app` + `scripts\extract_mediasdk_proto.js` bên cạnh nên `resolve_project_root()` rơi về `"."`.

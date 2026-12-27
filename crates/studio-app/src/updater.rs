@@ -873,6 +873,134 @@ mod winhttp {
         }
     }
 
+    /// POSTs a UTF-8 JSON body (max 256 KiB) to an HTTPS URL via WinHTTP and
+    /// returns (status, response body). Used by the Cloudflare error report.
+    pub fn https_post_json(
+        url: &str,
+        body: &str,
+        timeout_ms: i32,
+    ) -> Result<(u16, String), String> {
+        const MAX_BODY_BYTES: usize = 256 * 1024;
+        const MAX_RESPONSE_BYTES: usize = 32 * 1024;
+        let body_bytes = body.as_bytes();
+        if body_bytes.len() > MAX_BODY_BYTES {
+            return Err(format!(
+                "Gói báo lỗi quá lớn ({} bytes > {} bytes).",
+                body_bytes.len(),
+                MAX_BODY_BYTES
+            ));
+        }
+        let (is_https, host, port, path) = super::parse_http_url(url)?;
+
+        // SAFETY: every pointer below is valid for the duration of the WinHTTP
+        // call; handles are owned by WinHttpHandle and closed on drop.
+        unsafe {
+            let agent = to_wide("tiktokTP-ErrorReport/1.0");
+            let mut h_session_raw = WinHttpOpen(agent.as_ptr(), 4, null(), null(), 0);
+            if h_session_raw.is_null() {
+                h_session_raw = WinHttpOpen(agent.as_ptr(), 0, null(), null(), 0);
+            }
+            if h_session_raw.is_null() {
+                return Err(format!("WinHttpOpen thất bại ({})", GetLastError()));
+            }
+            let session = WinHttpHandle(h_session_raw);
+            WinHttpSetTimeouts(session.0, timeout_ms, timeout_ms, timeout_ms, timeout_ms);
+
+            let host_w = to_wide(&host);
+            let h_conn_raw = WinHttpConnect(session.0, host_w.as_ptr(), port, 0);
+            if h_conn_raw.is_null() {
+                return Err(format!("WinHttpConnect thất bại ({})", GetLastError()));
+            }
+            let conn = WinHttpHandle(h_conn_raw);
+
+            let verb_w = to_wide("POST");
+            let path_w = to_wide(&path);
+            let flags = if is_https { 0x0080_0000 } else { 0 };
+            let h_req_raw = WinHttpOpenRequest(
+                conn.0,
+                verb_w.as_ptr(),
+                path_w.as_ptr(),
+                null(),
+                null(),
+                null(),
+                flags,
+            );
+            if h_req_raw.is_null() {
+                return Err(format!("WinHttpOpenRequest thất bại ({})", GetLastError()));
+            }
+            let req = WinHttpHandle(h_req_raw);
+            if is_https {
+                let policy: u32 = 2; // disallow HTTPS -> HTTP redirects
+                WinHttpSetOption(
+                    req.0,
+                    88,
+                    &policy as *const u32 as *const c_void,
+                    size_of::<u32>() as u32,
+                );
+            }
+
+            let hdrs_w = to_wide(
+                "Content-Type: application/json; charset=utf-8\r\nAccept: application/json\r\n",
+            );
+            let sent = WinHttpSendRequest(
+                req.0,
+                hdrs_w.as_ptr(),
+                u32::MAX,
+                body_bytes.as_ptr() as *const c_void,
+                body_bytes.len() as u32,
+                body_bytes.len() as u32,
+                0,
+            );
+            if sent == 0 || WinHttpReceiveResponse(req.0, null_mut()) == 0 {
+                return Err(format!(
+                    "Không kết nối được tới Cloudflare ({})",
+                    GetLastError()
+                ));
+            }
+
+            let mut status: u32 = 0;
+            let mut status_len = size_of::<u32>() as u32;
+            WinHttpQueryHeaders(
+                req.0,
+                19 | 0x2000_0000,
+                null(),
+                &mut status as *mut u32 as *mut c_void,
+                &mut status_len,
+                null_mut(),
+            );
+
+            let mut body_out: Vec<u8> = Vec::new();
+            loop {
+                let mut avail: u32 = 0;
+                if WinHttpQueryDataAvailable(req.0, &mut avail) == 0 || avail == 0 {
+                    break;
+                }
+                let to_read = avail.min(8192) as usize;
+                let mut buf = vec![0u8; to_read];
+                let mut read_n: u32 = 0;
+                if WinHttpReadData(
+                    req.0,
+                    buf.as_mut_ptr() as *mut c_void,
+                    to_read as u32,
+                    &mut read_n,
+                ) == 0
+                    || read_n == 0
+                {
+                    break;
+                }
+                body_out.extend_from_slice(&buf[..read_n as usize]);
+                if body_out.len() >= MAX_RESPONSE_BYTES {
+                    break;
+                }
+            }
+
+            Ok((
+                status as u16,
+                String::from_utf8_lossy(&body_out).into_owned(),
+            ))
+        }
+    }
+
     pub fn download_to_file(
         url: &str,
         dest: &Path,
@@ -989,6 +1117,24 @@ mod winhttp {
 #[cfg(windows)]
 pub fn winhttp_https_get(url: &str, timeout_ms: i32) -> Result<(u16, String), String> {
     winhttp::https_get(url, timeout_ms)
+}
+
+#[cfg(windows)]
+pub fn winhttp_https_post_json(
+    url: &str,
+    body: &str,
+    timeout_ms: i32,
+) -> Result<(u16, String), String> {
+    winhttp::https_post_json(url, body, timeout_ms)
+}
+
+#[cfg(not(windows))]
+pub fn winhttp_https_post_json(
+    _url: &str,
+    _body: &str,
+    _timeout_ms: i32,
+) -> Result<(u16, String), String> {
+    Err("Báo lỗi Cloudflare chỉ hỗ trợ Windows.".to_string())
 }
 
 #[cfg(windows)]

@@ -37,7 +37,9 @@ Mỗi bản phát hành tại [Releases](https://github.com/namhbcf1/tiktokTP/re
 | `tiktokTP.exe --profile=1` (hoặc `2`, `3`) | Mở studio egui hiện có cho hồ sơ tương ứng (P1/P2/P3) |
 | `tiktokTP.exe --self-check` | Chạy kiểm tra headless, không mở giao diện |
 
-## Tính năng của bản fork v1.8.1
+## Tính năng của bản fork v1.9.0
+
+- **Nút "Báo lỗi" lên Cloudflare**: trên thanh trạng thái studio và trong `Help → Report Error to Cloudflare...`; gửi lỗi hiện tại + toàn bộ dòng ERROR/WARN gần đây của studio-lite và MediaSDK lên worker `lanstream-logs.bangachieu2.workers.dev` (đã che token/cookie/query string). Xem bảng điều khiển tại chính địa chỉ worker đó.
 
 - **Exe tự chứa, chạy độc lập trên máy mới**: `tiktokTP.exe` nhúng sẵn payload bridge (~4.7 MB), tự giải nén vào `%LOCALAPPDATA%\tiktokTP\app` khi không có workspace bên cạnh và tải engine TikTok online; không cần chép thư mục `src`/`.runtime` từ máy khác. Bản dev có `bridge/` cạnh exe vẫn giữ nguyên hành vi cũ.
 

@@ -198,6 +198,7 @@ impl StudioLiteApp {
                             self.show_settings_modal = true;
                         }
                         self.ui_software_update_badge(ui);
+                        self.ui_error_report_button(ui);
 
                         if self.logged_in {
                             let handle = format_account_handle(&self.nickname, &self.uid);

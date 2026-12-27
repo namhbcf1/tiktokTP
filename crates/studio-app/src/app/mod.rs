@@ -88,6 +88,8 @@ mod diagnostics;
 mod discord;
 use discord::DiscordUi;
 mod docks;
+mod error_report;
+use error_report::ErrorReportUi;
 mod host_notices;
 mod hotkeys;
 mod live_report;

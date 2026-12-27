@@ -971,6 +971,7 @@ pub struct StudioLiteApp {
 
     // Modals & Clipboards
     pub(in crate::app) discord: DiscordUi,
+    pub(in crate::app) error_report: ErrorReportUi,
     pub(in crate::app) show_manage_broadcast_modal: bool,
     pub(in crate::app) show_obs_import_modal: bool,
     pub(in crate::app) obs_import_collections: Vec<ObsCollectionFile>,
@@ -1368,6 +1369,7 @@ impl StudioLiteApp {
             record_output_path: String::new(),
             active_record_stream_id: String::new(),
             discord: DiscordUi::new(),
+            error_report: ErrorReportUi::new(),
             show_manage_broadcast_modal: auto_open_broadcast,
             show_obs_import_modal: auto_open_modal.as_deref() == Some("import_scenes"),
             obs_import_collections: Vec::new(),

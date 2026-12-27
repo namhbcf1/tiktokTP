@@ -560,6 +560,9 @@ impl StudioLiteApp {
                         if menu_command(ui, "Check for Updates...", true, None) {
                             self.open_software_update_dialog(ctx);
                         }
+                        if menu_command(ui, "Report Error to Cloudflare...", true, None) {
+                            self.start_error_report(Some(ctx.clone()));
+                        }
                         ui.separator();
                         if menu_command(ui, "LIVE Summary...", true, None) {
                             self.live_report.open = true;
