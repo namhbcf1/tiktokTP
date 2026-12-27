@@ -1619,30 +1619,20 @@ fn old_backup_path(target: &Path, file_name: &str) -> PathBuf {
     alt
 }
 
-/// Best-effort cleanup of the previous executable. When other studio instances
-/// still run the old image, a hidden `cmd.exe` loop retries until they exit.
+/// Best-effort cleanup of the previous executable. When another studio instance
+/// still runs the old image, the helper (a hidden GUI-subsystem process) retries
+/// in-process for up to ~60 s. No cmd.exe / ping console window is spawned.
 #[cfg(windows)]
 fn cleanup_old_executable(old: &Path) {
     if fs::remove_file(old).is_ok() || !old.exists() {
         return;
     }
-    let dir = update_dir();
-    if fs::create_dir_all(&dir).is_err() {
-        return;
+    for _ in 0..120 {
+        std::thread::sleep(Duration::from_millis(500));
+        if fs::remove_file(old).is_ok() || !old.exists() {
+            return;
+        }
     }
-    let script_path = dir.join("cleanup-old.cmd");
-    let old_escaped = old.to_string_lossy().replace('%', "%%");
-    let script = format!(
-        "@echo off\r\nsetlocal\r\nset \"TARGET={old_escaped}\"\r\nset /a N=0\r\n:loop\r\nif not exist \"%TARGET%\" goto done\r\ndel /f /q \"%TARGET%\" >nul 2>&1\r\nset /a N+=1\r\nif %N% GEQ 240 goto done\r\nping -n 2 127.0.0.1 >nul\r\ngoto loop\r\n:done\r\n(goto) 2>nul & del /f /q \"%~f0\" >nul 2>&1\r\n"
-    );
-    if fs::write(&script_path, script).is_err() {
-        return;
-    }
-    use std::os::windows::process::CommandExt as _;
-    let mut cmd = std::process::Command::new("cmd.exe");
-    cmd.arg("/C").arg(&script_path);
-    cmd.creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS);
-    let _ = cmd.spawn();
 }
 
 /// Replaces `target` with `pending`, verifying the staged copy against

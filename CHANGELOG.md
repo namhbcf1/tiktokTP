@@ -2,6 +2,12 @@
 
 All notable changes to **TikTok LIVE Studio Lite** are documented in this file.
 
+## [v1.9.1] — Ẩn hoàn toàn cmd/ping khi tự cập nhật
+
+- Sửa lỗi cửa sổ cmd nhấp nháy liên tục chạy `ping -n 2 127.0.0.1 >nul` sau khi cập nhật: `cleanup_old_executable()` trước đây ghi `cleanup-old.cmd` có vòng lặp ping tới 240 lần và spawn `cmd.exe` bằng `CREATE_NO_WINDOW | DETACHED_PROCESS`; Windows bỏ qua `CREATE_NO_WINDOW` khi đi kèm `DETACHED_PROCESS` nên cửa sổ cmd hiện ra, kéo dài đến khi mọi instance cũ thoát.
+- Bỏ hẳn `cleanup-old.cmd`/`ping`/`cmd.exe`: helper cập nhật (tiến trình GUI ẩn) tự thử `fs::remove_file` bản `.old` mỗi 500 ms trong tối đa ~60 s ngay trong luồng của nó — không tạo console, không ping, không tắt app khác. Nếu instance cũ vẫn mở sau 60 s thì bỏ qua (file `.old` còn lại, lần cập nhật sau tự dọn).
+- Kiểm thử: `cargo test -p tiktok-studio-lite updater::tests` 9 pass; clippy `-D warnings` sạch; toàn bộ test suite 280 pass / 4 ignored.
+
 ## [v1.9.0] — Nút "Báo lỗi" gửi lên Cloudflare
 
 - Thêm module `app/error_report.rs`: nút **Báo lỗi** trên thanh trạng thái studio (cạnh tài khoản/bánh răng) và mục **Help → Report Error to Cloudflare...**. Bấm là gửi ngay lên worker Cloudflare dùng chung `https://lanstream-logs.bangachieu2.workers.dev/api/ingest` (role `tiktokTP`, app_version, host).
