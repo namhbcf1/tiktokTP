@@ -48,6 +48,9 @@ impl StudioLiteApp {
         if !self.show_settings_modal {
             return;
         }
+        // Reap the Discord voice worker even while another tab is open so
+        // "Vào kênh voice" unlocks as soon as a stopped session has exited.
+        self.discord.controller.poll();
         let mut open = self.show_settings_modal;
         let mut clicked_done_settings = false;
         let canvas_size: Option<(i32, i32)> = None;
@@ -77,6 +80,7 @@ impl StudioLiteApp {
                             (SettingsTab::Stream, "Stream"),
                             (SettingsTab::Output, "Output"),
                             (SettingsTab::Audio, "Audio"),
+                            (SettingsTab::Discord, "Discord"),
                             (SettingsTab::Video, "Video"),
                             (SettingsTab::AutoAdapt, "Adaptive"),
                             (SettingsTab::Hotkeys, "Hotkeys"),
@@ -514,6 +518,9 @@ impl StudioLiteApp {
                                 if ui.button("Open Advanced Audio Properties").clicked() {
                                     open_adv_audio = true;
                                 }
+                            }
+                            SettingsTab::Discord => {
+                                self.ui_discord_settings(ui);
                             }
                             SettingsTab::Video => {
                                 ui.label(

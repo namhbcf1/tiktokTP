@@ -50,6 +50,7 @@ pub(in crate::app) enum SettingsTab {
     Output,
     Video,
     Audio,
+    Discord,
     AutoAdapt,
     Hotkeys,
     About,
@@ -965,6 +966,7 @@ pub struct StudioLiteApp {
     pub(in crate::app) active_record_stream_id: String,
 
     // Modals & Clipboards
+    pub(in crate::app) discord: DiscordUi,
     pub(in crate::app) show_manage_broadcast_modal: bool,
     pub(in crate::app) show_obs_import_modal: bool,
     pub(in crate::app) obs_import_collections: Vec<ObsCollectionFile>,
@@ -1241,6 +1243,9 @@ impl StudioLiteApp {
         let auto_open_hotkeys = auto_open_modal
             .as_deref()
             .is_some_and(|m| m.eq_ignore_ascii_case("hotkeys"));
+        let auto_open_discord = auto_open_modal
+            .as_deref()
+            .is_some_and(|m| m.eq_ignore_ascii_case("discord"));
         let auto_open_live_feed_gear = auto_open_modal
             .as_deref()
             .is_some_and(|m| m.eq_ignore_ascii_case("live_feed_gear"));
@@ -1358,6 +1363,7 @@ impl StudioLiteApp {
             record_started_at: None,
             record_output_path: String::new(),
             active_record_stream_id: String::new(),
+            discord: DiscordUi::new(),
             show_manage_broadcast_modal: auto_open_broadcast,
             show_obs_import_modal: auto_open_modal.as_deref() == Some("import_scenes"),
             obs_import_collections: Vec::new(),
@@ -1420,8 +1426,10 @@ impl StudioLiteApp {
             scene_rename_idx: None,
             scene_rename_buf: String::new(),
             scene_rename_needs_focus: false,
-            show_settings_modal: auto_open_hotkeys,
-            settings_tab: if auto_open_hotkeys {
+            show_settings_modal: auto_open_hotkeys || auto_open_discord,
+            settings_tab: if auto_open_discord {
+                SettingsTab::Discord
+            } else if auto_open_hotkeys {
                 SettingsTab::Hotkeys
             } else {
                 SettingsTab::Stream

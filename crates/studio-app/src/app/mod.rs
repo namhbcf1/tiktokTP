@@ -85,6 +85,8 @@ use studio_core::session_import::{
 
 mod accounts;
 mod diagnostics;
+mod discord;
+use discord::DiscordUi;
 mod docks;
 mod host_notices;
 mod hotkeys;

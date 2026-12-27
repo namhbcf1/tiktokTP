@@ -2,6 +2,16 @@
 
 All notable changes to **TikTok LIVE Studio Lite** are documented in this file.
 
+## [v1.8.0] — Discord voice (chỉ tiếng, bot chính thức)
+
+- **Settings → Discord** trong studio tiktokTP (P1/P2/P3): nhập **Bot Token**, **Server (Guild) ID**, **Voice Channel ID**; nút **Lưu cấu hình**, **Vào kênh voice**, **Rời kênh**; hiển thị trạng thái (`Đã dừng` / `Đang kết nối` / `Đang phát` / `Lỗi`), tên bot và số giây tiếng đã nhận từ router.
+- Thêm crate `crates/studio-discord`: đăng nhập bot Discord qua REST (`GET /users/@me`), nối Gateway (intent `GUILD_VOICE_STATES`), vào kênh voice bằng Songbird 0.6.1 + Twilight 0.17 (Opus 48 kHz stereo, libopus qua `opus2`), phát đúng luồng PCM của TP Audio Router cho slot P1/P2/P3 (cổng 47611–47613). Ring buffer PCM 1,5 s chống trễ, tự nối lại router mỗi 0,7 s, tự báo lỗi khi mất kết nối voice.
+- Cấu hình Discord lưu riêng từng phiên: `.userdata/discord_voice.json`, `.userdata/profiles/p2/discord_voice.json`, `.userdata/profiles/p3/discord_voice.json` (token không ghi log).
+- Thêm hook chụp ảnh `TTL_AUTO_OPEN_MODAL=discord` cho harness screenshot.
+- **TP Audio Router (repo riêng, đi kèm bản phát hành mới)**: mỗi cổng PCM phục vụ **nhiều subscriber** (tiktokTP bridge + Discord worker), tối đa 8 client/cổng; client treo bị loại riêng sau 50 ms, các client khác vẫn nhận đủ gói; có unit test broadcast PCM.
+- Kiểm thử: `cargo test -p studio-discord` 7/7 pass; `cargo test --lib` router 13 pass (1 ignored); `cargo clippy -p studio-discord -p tiktok-studio-lite --all-targets -- -D warnings` sạch; ảnh GUI thật `perf/discord-tab-v1.png`.
+- Giới hạn: chỉ tiếng, không hình/Go Live; bot không gọi DM; chưa có token Discord thật để test end-to-end trong lúc build.
+
 ## [v1.7.0] - 2026-12-27
 
 Bản phát hành đầu tiên của fork tiếng Việt **tiktokTP** (`namhbcf1/tiktokTP`), dựa trên TikTok LIVE Studio Lite v1.6.5 của **hayzeedsukacuking**, tiếp tục phát hành theo giấy phép **GPL-3.0-only**. Giấy phép và thông báo upstream trong `LICENSE`/`NOTICE` được giữ nguyên.
