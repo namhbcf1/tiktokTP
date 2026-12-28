@@ -213,6 +213,7 @@ impl eframe::App for StudioLiteApp {
         self.tick_alert_box_layers();
         self.tick_wishes();
         self.poll_qr_if_needed();
+        self.poll_discord(ctx);
 
         let (minimized, focused) = ctx.input(|i| {
             let vp = i.viewport();

@@ -37,7 +37,9 @@ Mỗi bản phát hành tại [Releases](https://github.com/namhbcf1/tiktokTP/re
 | `tiktokTP.exe --profile=1` (hoặc `2`, `3`) | Mở studio egui hiện có cho hồ sơ tương ứng (P1/P2/P3) |
 | `tiktokTP.exe --self-check` | Chạy kiểm tra headless, không mở giao diện |
 
-## Tính năng của bản fork v1.9.0
+## Tính năng của bản fork v1.10.0
+
+- **Logo thương hiệu TP trong app**: Trung tâm điều khiển dùng logo TP thay ô chữ "t"; icon exe, icon cửa sổ studio và taskbar dùng cùng logo (nhúng sẵn trong exe, không phụ thuộc runtime).
 
 - **Nút "Báo lỗi" lên Cloudflare**: trên thanh trạng thái studio và trong `Help → Report Error to Cloudflare...`; gửi lỗi hiện tại + toàn bộ dòng ERROR/WARN gần đây của studio-lite và MediaSDK lên worker `lanstream-logs.bangachieu2.workers.dev` (đã che token/cookie/query string). Xem bảng điều khiển tại chính địa chỉ worker đó.
 
@@ -46,11 +48,11 @@ Mỗi bản phát hành tại [Releases](https://github.com/namhbcf1/tiktokTP/re
 - **Trung tâm điều khiển GPUI Kit**: cửa sổ tối gọn với 3 thẻ hồ sơ, hiển thị trạng thái thật của từng phiên (`tiktokTP [P1]`…), nút mở/focus phiên, mở cả 3 phiên, trạng thái engine và phiên bản ứng dụng.
 - **Đa hồ sơ P1/P2/P3**: mỗi hồ sơ có tiến trình, cửa sổ và dữ liệu người dùng riêng (P2/P3 dùng `.userdata/profiles/pN`); vẫn giữ tương thích dữ liệu P1.
 - **Cầu PCM TP Audio Router**: bổ sung đường truyền PCM giữa studio và TP Audio Router, cùng **3 camera ảo** phục vụ các phiên P1/P2/P3.
-- **Discord voice (chỉ tiếng)**: tab **Settings → Discord** trong studio — đăng nhập bot Discord bằng Bot Token, vào kênh voice của server và phát đúng mix mic + tiếng LANStream của phiên P1/P2/P3 (không có hình, không phải Go Live). Cần TP Audio Router bản mới (cổng PCM nhiều subscriber). Xem hướng dẫn tạo bot trong [`DISCORD-VOICE-HUONG-DAN.md`](../DISCORD-VOICE-HUONG-DAN.md) tại workspace.
+- **Discord voice (chỉ tiếng) — chỉ cần dán token**: tab **Settings → Discord** trong studio — dán Bot Token một lần; app tự tìm server/kênh voice bot có quyền vào và tự chọn kênh (ưu tiên kênh đã lưu → tên live/stream/tiktok → kênh đầu tiên), có nút **Mời bot vào server** và tùy chọn **Tự động vào kênh khi mở phiên**. Bot phát đúng mix mic + tiếng LANStream của phiên P1/P2/P3 (không có hình, không phải Go Live). Discord không có đăng nhập QR để lấy Bot Token; app chỉ dùng bot token chính thức, không dùng self-bot. Xem [`DISCORD-VOICE-HUONG-DAN.md`](../DISCORD-VOICE-HUONG-DAN.md) tại workspace.
 - **Tự động cập nhật trong ứng dụng**: kiểm tra GitHub Releases, tải và xác minh SHA-256, tự thay thế tệp thực thi khi các phiên khác đang chạy, rồi khởi động lại.
 - **Giữ nguyên tính năng upstream**: scenes/sources, cửa sổ preview, audio mixer, live feed/alert, studio mode, Extension Hub, Mobile Cast, ghi hình, LIVE summary, nhập/xuất OBS và toàn bộ tính năng của TikTok LIVE Studio Lite v1.6.5.
 
-Xem chi tiết thay đổi tại [`CHANGELOG.md`](CHANGELOG.md#v170---2026-12-27).
+Xem chi tiết thay đổi tại [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Ghi công và giấy phép
 

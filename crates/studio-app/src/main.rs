@@ -1,6 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod app;
+mod branding;
 mod embedded_payload;
 mod gpui_shell;
 mod obs_icons;
@@ -16,7 +17,7 @@ use crate::app::{
 };
 use crate::win_preview::{
     attach_parent_console_if_needed, enable_per_monitor_dpi_awareness,
-    focus_existing_window_titled, load_official_tiktok_icon,
+    focus_existing_window_titled,
 };
 use eframe::egui;
 use std::path::PathBuf;
@@ -132,7 +133,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
-    let brand_icon = load_official_tiktok_icon(&project_root);
+    let brand_icon = branding::load_brand_icon();
     let auto_shot = std::env::var("TTL_AUTO_SCREENSHOT_PATH")
         .ok()
         .filter(|s| !s.trim().is_empty())

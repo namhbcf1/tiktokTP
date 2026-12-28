@@ -2,6 +2,17 @@
 
 All notable changes to **TikTok LIVE Studio Lite** are documented in this file.
 
+## [v1.10.0] — Logo TP trong app + Discord chỉ dán token, tự tìm kênh voice
+
+- **Logo thương hiệu TP trong app**: Trung tâm điều khiển GPUI dùng logo TP (PNG nhúng trong exe) thay ô chữ "t"; icon exe (Windows resource), icon cửa sổ studio/taskbar và icon mặc định của tiến trình dùng cùng logo TP (nhúng sẵn, không phụ thuộc `.runtime`).
+- **Discord chỉ cần dán token**: thêm `studio-discord::discovery` gọi Discord REST chính thức (`GET /users/@me`, `/users/@me/guilds`, `/guilds/{id}/channels`, `/guilds/{id}/members/@me`) để tự tìm server và kênh voice bot có quyền **View Channels + Connect + Speak** (tính đúng permission overwrites: `@everyone` → role → member; bỏ qua kênh thiếu quyền).
+- **Tự chọn kênh voice**: ưu tiên kênh đã lưu → kênh có tên live/stream/tiktok → kênh đầu tiên; tab Discord hiện dropdown **Kênh voice tìm được** để đổi kênh (lưu lại); Server ID / Channel ID được ẩn vào mục **Nâng cao** (vẫn nhập tay được, cấu hình cũ có sẵn ID vẫn vào trực tiếp như trước).
+- **Nút "Mời bot vào server ↗"**: mở URL OAuth2 chính thức với quyền View Channels + Connect + Speak; application ID suy ra từ Bot Token. Kèm nút **Mở trang tạo bot ↗** tới Developer Portal và hướng dẫn gọn 2 bước.
+- **Tự động vào kênh**: tùy chọn **Tự động vào kênh khi mở phiên này** (lưu `auto_join` trong `discord_voice.json`); khi bật, phiên tự vào kênh một lần lúc mở app. Trạng thái worker/kết quả tìm kênh được cập nhật liên tục kể cả khi đóng Settings.
+- **Không có QR lấy Bot Token**: Discord không hỗ trợ đăng nhập QR để cấp Bot Token; đăng nhập tài khoản bằng QR là user token/self-bot (trái ToS) nên app không dùng. Tab Discord ghi rõ điều này; token vẫn chỉ lấy từ Developer Portal nhưng chỉ cần dán một lần.
+- Tương thích ngược: `discord_voice.json` cũ không có `auto_join` vẫn load bình thường; mặc định `auto_join = false`.
+- Kiểm thử: `studio-discord` 14/14 pass; `tiktok-studio-lite` 282 pass / 4 ignored; clippy `-D warnings` sạch. Ảnh UI thật: `perf/discord-tab-v1.10.0.png`; icon exe: `perf/exe-icon-v1.10.0.png`; logo nguồn: `assets/branding/tp-logo-256.png`.
+
 ## [v1.9.1] — Ẩn hoàn toàn cmd/ping khi tự cập nhật
 
 - Sửa lỗi cửa sổ cmd nhấp nháy liên tục chạy `ping -n 2 127.0.0.1 >nul` sau khi cập nhật: `cleanup_old_executable()` trước đây ghi `cleanup-old.cmd` có vòng lặp ping tới 240 lần và spawn `cmd.exe` bằng `CREATE_NO_WINDOW | DETACHED_PROCESS`; Windows bỏ qua `CREATE_NO_WINDOW` khi đi kèm `DETACHED_PROCESS` nên cửa sổ cmd hiện ra, kéo dài đến khi mọi instance cũ thoát.

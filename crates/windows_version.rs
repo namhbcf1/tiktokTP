@@ -1,3 +1,4 @@
+#[allow(dead_code)]
 pub fn embed(description: &str) {
     embed_with_icon(description, None);
 }

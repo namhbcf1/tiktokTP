@@ -2080,7 +2080,7 @@ impl StudioLiteApp {
                                 self.busy_label = Some("Starting engine...".into());
                                 if self.win32_window_icons.is_none()
                                     && let Some(icon) =
-                                        load_official_tiktok_icon(&self.project_root)
+                                        crate::branding::load_brand_icon()
                                 {
                                     self.win32_window_icons =
                                         OwnedWin32WindowIcons::load_from_ico(&icon.ico_path);

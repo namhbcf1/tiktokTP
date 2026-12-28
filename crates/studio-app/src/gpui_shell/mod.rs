@@ -15,6 +15,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// How often the cards re-check which studio windows are alive.
@@ -29,7 +30,6 @@ const BORDER_LIVE: u32 = 0x1f5a63;
 const TEXT: u32 = 0xf3f6fa;
 const MUTED: u32 = 0x8b95a7;
 const ACCENT: u32 = 0x25f4ee;
-const ACCENT_INK: u32 = 0x052024;
 const ACCENT_SOFT: u32 = 0x0f2f34;
 const OK: u32 = 0x34d399;
 const OK_SOFT: u32 = 0x0f2a24;
@@ -338,6 +338,10 @@ impl ControlCenter {
 
     fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let engine = self.engine.clone();
+        let logo = Arc::new(Image::from_bytes(
+            ImageFormat::Png,
+            crate::branding::BRAND_PNG.to_vec(),
+        ));
         h_flex()
             .w_full()
             .items_center()
@@ -347,21 +351,11 @@ impl ControlCenter {
                     .items_center()
                     .gap(px(14.))
                     .child(
-                        div()
-                            .w(px(48.))
-                            .h(px(48.))
+                        img(logo)
+                            .w(px(56.))
+                            .h(px(56.))
                             .rounded(px(14.))
-                            .bg(rgb(ACCENT))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(
-                                div()
-                                    .text_size(px(26.))
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(rgb(ACCENT_INK))
-                                    .child("t"),
-                            ),
+                            .object_fit(ObjectFit::Contain),
                     )
                     .child(
                         v_flex()

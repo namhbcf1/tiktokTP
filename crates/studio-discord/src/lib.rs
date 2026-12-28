@@ -12,6 +12,14 @@
 //! PCM ring buffer that Songbird reads through `RawAdapter`, and the
 //! thread-safe status snapshot polled by the egui UI.
 
+pub mod discovery;
+pub use discovery::{
+    BOT_INVITE_PERMISSIONS, DEVELOPER_PORTAL_URL, DiscoveryOutcome, VoiceChannel,
+    bot_id_from_token, discover_voice_channels_blocking, empty_channels_message,
+    invite_url_for_client_id, invite_url_from_token, pick_voice_channel,
+};
+use discovery::{discover_guilds, empty_channels_message as empty_rooms_error, pick_voice_channel as pick_room};
+
 use serde::{Deserialize, Serialize};
 use songbird::Songbird;
 use songbird::input::core::io::MediaSource;
@@ -56,6 +64,8 @@ pub struct DiscordConfig {
     pub channel_id: String,
     /// TP Audio Router PCM port base (slot N listens on base + N).
     pub port_base: u16,
+    /// Join the saved/preferred voice channel automatically when this profile opens.
+    pub auto_join: bool,
 }
 
 impl Default for DiscordConfig {
@@ -65,6 +75,7 @@ impl Default for DiscordConfig {
             guild_id: String::new(),
             channel_id: String::new(),
             port_base: DEFAULT_PORT_BASE,
+            auto_join: false,
         }
     }
 }
@@ -123,6 +134,16 @@ impl DiscordConfig {
             parse(&self.guild_id, "Server (Guild) ID")?,
             parse(&self.channel_id, "Voice Channel ID")?,
         ))
+    }
+
+    /// `None` when both IDs are blank, which means "find a voice room
+    /// automatically from the bot token". A partially filled pair is an error.
+    pub fn parsed_ids_optional(&self) -> Result<Option<(u64, u64)>, String> {
+        if self.guild_id.trim().is_empty() && self.channel_id.trim().is_empty() {
+            Ok(None)
+        } else {
+            self.parsed_ids().map(Some)
+        }
     }
 }
 
@@ -358,7 +379,6 @@ impl DiscordController {
         if token.len() < 20 || token.contains(char::is_whitespace) {
             return Err("Bot Token trông không hợp lệ.".to_string());
         }
-        cfg.parsed_ids()?;
         {
             let mut st = match self.status.lock() {
                 Ok(g) => g,
@@ -455,9 +475,7 @@ async fn run_voice(
     status: Arc<Mutex<VoiceStatus>>,
 ) -> Result<(), String> {
     let token = cfg.normalized_token();
-    let (guild_raw, channel_raw) = cfg.parsed_ids()?;
-    let channel_nz = NonZeroU64::new(channel_raw).ok_or("Voice Channel ID phải khác 0.")?;
-    let guild_id = Id::<GuildMarker>::new(guild_raw);
+    let requested_ids = cfg.parsed_ids_optional()?;
 
     // 1) REST login check: GET /users/@me with the bot token.
     let http = HttpClient::new(token.clone());
@@ -473,12 +491,40 @@ async fn run_voice(
     .await
     .map_err(|_| "Hết thời gian đăng nhập Discord.".to_string())??;
     let bot_name = me.name.clone();
+    let bot_id = me.id.get();
     set_status(
         &status,
         VoiceState::Connecting,
-        format!("Đã đăng nhập bot @{bot_name} — đang kết nối gateway..."),
+        format!("Đã đăng nhập bot @{bot_name} — đang chuẩn bị kênh voice..."),
         Some(bot_name.clone()),
     );
+
+    // 1b) Token-only mode: find the server/voice room automatically.
+    let (guild_raw, channel_raw, room_label) = match requested_ids {
+        Some((guild, channel)) => (guild, channel, String::new()),
+        None => {
+            set_status(
+                &status,
+                VoiceState::Connecting,
+                "Đang tự tìm server & kênh voice phù hợp...".to_string(),
+                Some(bot_name.clone()),
+            );
+            let outcome = discover_guilds(&http, bot_id, &bot_name).await?;
+            if outcome.channels.is_empty() {
+                return Err(empty_rooms_error(&outcome));
+            }
+            let picked = pick_room(&outcome.channels, Some(cfg.channel_id.as_str()))
+                .ok_or_else(|| "Không tìm thấy kênh voice phù hợp.".to_string())?;
+            (picked.guild_id, picked.channel_id, picked.label())
+        }
+    };
+    let channel_nz = NonZeroU64::new(channel_raw).ok_or("Voice Channel ID phải khác 0.")?;
+    let guild_id = Id::<GuildMarker>::new(guild_raw);
+    let room_suffix = if room_label.is_empty() {
+        String::new()
+    } else {
+        format!(" · {room_label}")
+    };
 
     // 2) Gateway (sharded, recommended) + Songbird voice driver.
     let intents = Intents::GUILD_VOICE_STATES;
@@ -520,7 +566,7 @@ async fn run_voice(
     set_status(
         &status,
         VoiceState::Connecting,
-        "Đang vào kênh voice...".to_string(),
+        format!("Đã chọn kênh voice{room_suffix} — đang kết nối gateway..."),
         None,
     );
     let joined = tokio::time::timeout(JOIN_TIMEOUT, songbird.join(guild_id, channel_nz)).await;
@@ -593,7 +639,7 @@ async fn run_voice(
     set_status(
         &status,
         VoiceState::Connected,
-        format!("Đang phát vào kênh voice (Router PCM P{slot} · cổng {port})."),
+        format!("Đang phát vào kênh voice{room_suffix} (Router PCM P{slot} · cổng {port})."),
         None,
     );
 
@@ -671,9 +717,43 @@ mod tests {
             guild_id: "1".into(),
             channel_id: "2".into(),
             port_base: 47610,
+            auto_join: true,
         };
         cfg.save(&path).unwrap();
         assert_eq!(DiscordConfig::load(&path), cfg);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn missing_ids_are_allowed_for_auto_discovery_only_when_both_are_blank() {
+        let blank = DiscordConfig::default();
+        assert_eq!(blank.parsed_ids_optional().unwrap(), None);
+        let partial = DiscordConfig {
+            guild_id: "123".into(),
+            ..Default::default()
+        };
+        assert!(partial.parsed_ids_optional().is_err());
+        let full = DiscordConfig {
+            guild_id: "123".into(),
+            channel_id: "456".into(),
+            ..Default::default()
+        };
+        assert_eq!(full.parsed_ids_optional().unwrap(), Some((123, 456)));
+    }
+
+    #[test]
+    fn legacy_config_without_auto_join_field_still_loads() {
+        let dir = std::env::temp_dir().join(format!("tp-discord-legacy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("discord_voice.json");
+        std::fs::write(
+            &path,
+            r#"{"token":"abc","guild_id":"1","channel_id":"2","port_base":47610}"#,
+        )
+        .unwrap();
+        let cfg = DiscordConfig::load(&path);
+        assert_eq!(cfg.token, "abc");
+        assert!(!cfg.auto_join);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

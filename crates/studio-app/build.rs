@@ -22,11 +22,23 @@ fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) {
 
 fn main() {
     println!("cargo:rerun-if-changed=../windows_version.rs");
-    windows_version::embed("tiktokTP");
-
     // Embed the runtime bridge payload so a bare tiktokTP.exe placed on a fresh
     // machine can bootstrap the TikTok engine online without the dev workspace.
     let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    // tiktokTP brand icon (TP mark) for the exe resource, taskbar and shortcuts.
+    let brand_icon = manifest_dir
+        .join("..")
+        .join("..")
+        .join("assets")
+        .join("branding")
+        .join("tp-logo.ico");
+    let brand_icon = brand_icon.canonicalize().unwrap_or(brand_icon);
+    if !brand_icon.is_file() {
+        panic!("brand icon is missing: {}", brand_icon.display());
+    }
+    windows_version::embed_with_icon("tiktokTP", Some(&brand_icon));
+    println!("cargo:rerun-if-changed={}", brand_icon.display());
+
     let project_root = manifest_dir.join("..").join(".."); // repository `src/` root
     let project_root = project_root.canonicalize().unwrap_or(project_root);
 
