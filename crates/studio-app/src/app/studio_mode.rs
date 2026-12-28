@@ -1,27 +1,95 @@
 use super::*;
 use crate::obs_model::{TP_LOCKED_FPS, TP_LOCKED_HEIGHT, TP_LOCKED_WIDTH, canonical_avatar_key};
 
-// tiktokTP is hard-locked to 1920x1080 @ 60 FPS. The generic ladder must never
-// resize the MediaSDK Program canvas or lower its frame clock during LIVE; only
-// the outgoing bitrate may be reduced when the upstream health check asks for it.
-fn constrain_live_adaptation(
-    mut next: AutoAdaptDecision,
+// tiktokTP is hard-locked to 1920x1080 @ 60 FPS. The adaptive ladder must never resize the
+// MediaSDK Program canvas or lower its frame clock during LIVE; only the outgoing bitrate may
+// change. The upstream generic ladder jumps from the 1080p60 gear straight to the 720p30 gear
+// (2500 kbps) whenever CPU hits 90%. Keeping 1080p60 at 2500 kbps looked blurry, so this fork
+// uses its own gentle ladder that only reacts to real encoder FPS loss or an upload collapse:
+// 8000 -> 6000 -> 4500 -> 4000 kbps (never below 4 Mbps for 1080p60), then climbs back to the
+// configured bitrate after a sustained healthy period.
+const LIVE_ADAPT_MIN_BITRATE_KBPS: i32 = 4000;
+const LIVE_ADAPT_HEALTHY_SAMPLES: u32 = 10; // 10 x 3 s telemetry samples = 30 s healthy
+const LIVE_ADAPT_MIN_INTERVAL: Duration = Duration::from_secs(45);
+
+fn live_bitrate_floor_kbps(target_kbps: i32) -> i32 {
+    let target = target_kbps.max(1);
+    (target / 2).max(LIVE_ADAPT_MIN_BITRATE_KBPS).min(target)
+}
+
+/// One gentler downgrade step (-25%) for the locked 1080p60 output.
+fn next_lower_bitrate_kbps(current_kbps: i32, target_kbps: i32) -> Option<i32> {
+    if current_kbps <= 0 {
+        return None;
+    }
+    let target = if target_kbps > 0 {
+        target_kbps
+    } else {
+        current_kbps
+    };
+    let floor = live_bitrate_floor_kbps(target);
+    let stepped = ((current_kbps as i64) * 3 / 4) as i32;
+    let next = stepped.max(floor).min(current_kbps);
+    (next < current_kbps).then_some(next)
+}
+
+/// One recovery step (+50%) toward the configured bitrate.
+fn next_higher_bitrate_kbps(current_kbps: i32, target_kbps: i32) -> Option<i32> {
+    if current_kbps <= 0 || target_kbps <= current_kbps {
+        return None;
+    }
+    let stepped = ((current_kbps as i64) * 3 / 2) as i32;
+    let next = stepped.max(current_kbps + 500).min(target_kbps);
+    (next > current_kbps).then_some(next)
+}
+
+fn live_bitrate_reconfig(
+    dimensions: (i32, i32, i32),
+    bitrate_kbps: i32,
+    reason: &str,
+    action: &str,
+) -> AutoAdaptDecision {
+    let (width, height, fps) = dimensions;
+    let min_bitrate_kbps = (bitrate_kbps / 2).max(500);
+    AutoAdaptDecision {
+        action: action.to_string(),
+        reason: reason.to_string(),
+        width,
+        height,
+        fps,
+        bitrate_kbps,
+        min_bitrate_kbps,
+        abr_strategy: json!({"up": bitrate_kbps, "down": min_bitrate_kbps}).to_string(),
+    }
+}
+
+fn plan_live_bitrate_downgrade(
     current: (i32, i32, i32, i32),
+    target_kbps: i32,
+    reason: &str,
 ) -> Option<AutoAdaptDecision> {
-    let (w, h, fps, kbps) = current;
-    if next.action != "downgrade" || next.fps <= 0 || next.bitrate_kbps <= 0 {
-        return None;
-    }
-    next.width = w;
-    next.height = h;
-    next.fps = if fps > 0 { fps } else { TP_LOCKED_FPS };
-    next.bitrate_kbps = next.bitrate_kbps.min(kbps);
-    if next.fps == fps && next.bitrate_kbps == kbps {
-        return None;
-    }
-    next.min_bitrate_kbps = next.min_bitrate_kbps.clamp(1, next.bitrate_kbps);
-    next.abr_strategy = json!({"up":next.bitrate_kbps,"down":next.min_bitrate_kbps}).to_string();
-    Some(next)
+    let (width, height, fps, current_kbps) = current;
+    let next = next_lower_bitrate_kbps(current_kbps, target_kbps)?;
+    Some(live_bitrate_reconfig(
+        (width, height, if fps > 0 { fps } else { TP_LOCKED_FPS }),
+        next,
+        reason,
+        "downgrade",
+    ))
+}
+
+fn plan_live_bitrate_recovery(
+    current: (i32, i32, i32, i32),
+    target_kbps: i32,
+) -> Option<AutoAdaptDecision> {
+    let (width, height, fps, current_kbps) = current;
+    let next = next_higher_bitrate_kbps(current_kbps, target_kbps)?;
+    Some(live_bitrate_reconfig(
+        (width, height, if fps > 0 { fps } else { TP_LOCKED_FPS }),
+        next,
+        "recover",
+        "recover",
+    ))
 }
 
 fn highlight_message(result: &str) -> &'static str {
@@ -572,7 +640,6 @@ impl StudioLiteApp {
         // live start can never negotiate anything except 1920x1080 @ 60 FPS.
         let width = TP_LOCKED_WIDTH;
         let height = TP_LOCKED_HEIGHT;
-        let is_portrait = false;
         let fps = TP_LOCKED_FPS;
         let bitrate_kbps = self.profile.bitrate_kbps;
         let audio_bitrate_kbps = self.profile.audio_bitrate_kbps;
@@ -804,9 +871,10 @@ impl StudioLiteApp {
             let started = Instant::now();
             let cur_w = width;
             let cur_h = height;
-            let mut cur_fps = fps;
+            let cur_fps = fps;
             let mut cur_br = bitrate_kbps;
             let mut adapt_stress_streak: u32 = 0;
+            let mut adapt_healthy_streak: u32 = 0;
             let mut last_reconfig_at = Instant::now() - Duration::from_secs(60);
             let mut last_ping_at = Instant::now() - Duration::from_secs(10);
             let mut last_resync_at = Instant::now() - Duration::from_secs(60);
@@ -972,46 +1040,40 @@ impl StudioLiteApp {
                     }
 
                     let cpu_pct = perf["cpuRate"].as_f64().unwrap_or(0.0);
-                    let mem_pct = perf["memRate"].as_f64().unwrap_or(0.0);
                     let gpu_pct = perf["gpuRate"].as_f64().unwrap_or(0.0);
-                    let fps_ratio = if cur_fps > 0 && enc_fps > 0.0 {
-                        (enc_fps / (cur_fps as f64)).clamp(0.0, 1.0)
-                    } else {
-                        1.0
-                    };
 
                     let mut applied_adapt = None;
+                    let fps_stressed = cur_fps > 0
+                        && enc_fps > 0.5
+                        && enc_fps < (cur_fps as f64) * 0.82;
                     let genuinely_stressed = is_live_stream_genuinely_stressed(
                         enc_fps, cur_fps, cpu_pct, send_br, cur_br,
                     );
                     if genuinely_stressed {
                         adapt_stress_streak = adapt_stress_streak.saturating_add(1);
+                        adapt_healthy_streak = 0;
                     } else {
                         adapt_stress_streak = 0;
+                        let recovery_healthy = cur_br < bitrate_kbps
+                            && enc_fps > 0.5
+                            && enc_fps >= (cur_fps as f64) * 0.97;
+                        if recovery_healthy {
+                            adapt_healthy_streak = adapt_healthy_streak.saturating_add(1);
+                        } else {
+                            adapt_healthy_streak = 0;
+                        }
                     }
-                    // Require 4 consecutive stressed 3s samples (~12s sustained encoder/CPU/network drop)
-                    // plus 45s cooldown so transient 3D shader spikes never recreate the NVENC pipeline.
+                    // Require 4 consecutive stressed 3s samples (~12s of real encoder FPS loss or
+                    // upload collapse) plus a 45s cooldown. CPU spikes while FPS stays at 60 are
+                    // ignored here: cutting bitrate would only blur the stream, not fix CPU load.
                     if auto_adapt_on
                         && adapt_stress_streak >= 4
-                        && last_reconfig_at.elapsed() >= Duration::from_secs(45)
-                        && let Ok(decision) = evaluate_auto_adapt(&LiveHealthMetrics {
-                            cpu_usage: cpu_pct / 100.0,
-                            memory_usage: mem_pct / 100.0,
-                            gpu3d_usage: if enc_fps > 0.5 && enc_fps >= (cur_fps as f64) * 0.82 {
-                                0.50
-                            } else {
-                                gpu_pct / 100.0
-                            },
-                            render_no_stutter_ratio: fps_ratio,
-                            encode_no_stutter_ratio: fps_ratio,
-                            push_no_stutter_ratio: if send_br > 0.0 { 1.0 } else { 0.95 },
-                            current_width: cur_w,
-                            current_height: cur_h,
-                            current_fps: cur_fps,
-                            current_bitrate_kbps: cur_br,
-                            is_portrait,
-                        })
-                        && let Some(decision) = constrain_live_adaptation(decision, output)
+                        && last_reconfig_at.elapsed() >= LIVE_ADAPT_MIN_INTERVAL
+                        && let Some(decision) = plan_live_bitrate_downgrade(
+                            output,
+                            bitrate_kbps,
+                            if fps_stressed { "perf" } else { "net" },
+                        )
                     {
                         let reconfigured = client.call(
                             "mediasdk.reconfigVideo",
@@ -1027,14 +1089,46 @@ impl StudioLiteApp {
                         );
                         if reconfigured.is_ok() {
                             next_log = 0;
-                            cur_fps = decision.fps;
                             cur_br = decision.bitrate_kbps;
                             applied_adapt = Some(decision);
+                            adapt_healthy_streak = 0;
                         }
                         if reconfigured.is_err() {
                             studio_core::diagnostic_log::error("live/adapt", "failed");
                         }
                         adapt_stress_streak = 0;
+                        last_reconfig_at = Instant::now();
+                    }
+
+                    // Climb back toward the configured bitrate after 30s of full-FPS healthy
+                    // streaming, so a transient overload never leaves the rest of the LIVE blurry.
+                    if auto_adapt_on
+                        && !genuinely_stressed
+                        && cur_br < bitrate_kbps
+                        && adapt_healthy_streak >= LIVE_ADAPT_HEALTHY_SAMPLES
+                        && last_reconfig_at.elapsed() >= LIVE_ADAPT_MIN_INTERVAL
+                        && let Some(decision) = plan_live_bitrate_recovery(output, bitrate_kbps)
+                    {
+                        let reconfigured = client.call(
+                            "mediasdk.reconfigVideo",
+                            json!({
+                                "streamId": stream_id,
+                                "width": decision.width,
+                                "height": decision.height,
+                                "fps": decision.fps,
+                                "reason": decision.reason,
+                                "abrStrategy": decision.abr_strategy,
+                            }),
+                            Duration::from_secs(8),
+                        );
+                        if reconfigured.is_ok() {
+                            next_log = 0;
+                            cur_br = decision.bitrate_kbps;
+                            applied_adapt = Some(decision);
+                        } else {
+                            studio_core::diagnostic_log::error("live/adapt", "recover_failed");
+                        }
+                        adapt_healthy_streak = 0;
                         last_reconfig_at = Instant::now();
                     }
 
@@ -3918,34 +4012,61 @@ mod tests {
     use super::*;
 
     #[test]
-    fn live_adaptation_lowers_only_bitrate_and_keeps_locked_1080p60() {
+    fn live_adaptation_uses_gentle_bitrate_steps_and_keeps_locked_1080p60() {
         let (w, h) = (TP_LOCKED_WIDTH, TP_LOCKED_HEIGHT);
-        let metrics = LiveHealthMetrics {
-            cpu_usage: 1.0,
-            memory_usage: 0.5,
-            gpu3d_usage: 0.5,
-            render_no_stutter_ratio: 1.0,
-            encode_no_stutter_ratio: 1.0,
-            push_no_stutter_ratio: 1.0,
-            current_width: w,
-            current_height: h,
-            current_fps: 60,
-            current_bitrate_kbps: 6000,
-            is_portrait: h > w,
-        };
-        let proposal = evaluate_auto_adapt(&metrics).unwrap();
-        let safe = constrain_live_adaptation(proposal.clone(), (w, h, 60, 6000)).unwrap();
-        assert_eq!((safe.width, safe.height, safe.fps), (w, h, 60));
+        let current = (w, h, TP_LOCKED_FPS, 8000);
+        let first = plan_live_bitrate_downgrade(current, 8000, "perf").expect("first step");
+        assert_eq!((first.width, first.height, first.fps), (w, h, 60));
+        assert_eq!(first.bitrate_kbps, 6000);
+        assert_eq!(first.reason, "perf");
+        let strategy: Value = serde_json::from_str(&first.abr_strategy).unwrap();
+        assert_eq!(strategy["up"].as_i64(), Some(6000));
+        assert_eq!(strategy["down"].as_i64(), Some(3000));
+
+        // 8000 -> 6000 -> 4500 -> 4000 -> floor (never 2500 for 1080p60).
+        let second =
+            plan_live_bitrate_downgrade((w, h, 60, first.bitrate_kbps), 8000, "net").unwrap();
+        assert_eq!(second.bitrate_kbps, 4500);
+        assert_eq!(second.reason, "net");
+        let third =
+            plan_live_bitrate_downgrade((w, h, 60, second.bitrate_kbps), 8000, "perf").unwrap();
+        assert_eq!(third.bitrate_kbps, 4000);
         assert!(
-            safe.bitrate_kbps < 6000 && safe.bitrate_kbps > 0,
-            "bitrate should drop: {safe:?}"
+            plan_live_bitrate_downgrade((w, h, 60, third.bitrate_kbps), 8000, "perf").is_none()
         );
-        assert_eq!(safe.bitrate_kbps, proposal.bitrate_kbps.min(6000));
-        // Even when the upstream ladder proposes a lower FPS, the encoder stays at 60.
-        assert!(proposal.fps < 60, "stress proposal should lower fps");
-        let floor = safe.bitrate_kbps;
-        assert!(constrain_live_adaptation(proposal.clone(), (w, h, 60, floor)).is_none());
-        assert!(constrain_live_adaptation(proposal, (w, h, 60, floor - 1)).is_none());
+
+        // Recovery climbs back toward the configured target and never overshoots it.
+        let up1 = plan_live_bitrate_recovery((w, h, 60, 4000), 8000).unwrap();
+        assert_eq!(up1.bitrate_kbps, 6000);
+        assert_eq!(up1.reason, "recover");
+        let up2 = plan_live_bitrate_recovery((w, h, 60, up1.bitrate_kbps), 8000).unwrap();
+        assert_eq!(up2.bitrate_kbps, 8000);
+        assert!(plan_live_bitrate_recovery((w, h, 60, 8000), 8000).is_none());
+
+        // Lower configured targets never get an artificial floor above the target.
+        assert_eq!(next_lower_bitrate_kbps(6000, 6000), Some(4500));
+        assert_eq!(next_lower_bitrate_kbps(2500, 2500), None);
+        assert_eq!(live_bitrate_floor_kbps(8000), 4000);
+        assert_eq!(live_bitrate_floor_kbps(2500), 2500);
+    }
+
+    #[test]
+    fn cpu_spikes_do_not_cut_bitrate_but_real_fps_or_upload_loss_does() {
+        // The P1/P2 failure mode: CPU hit 100% while the encoder stayed at 60 FPS, drops stayed
+        // at 0 and upload was healthy. This must no longer trigger a downgrade.
+        assert!(!is_live_stream_genuinely_stressed(
+            60.0, 60, 100.0, 8000.0, 8000
+        ));
+        assert!(!is_live_stream_genuinely_stressed(
+            59.0, 60, 95.0, 7600.0, 8000
+        ));
+        // Real encoder FPS loss or upload collapse still steps down.
+        assert!(is_live_stream_genuinely_stressed(
+            45.0, 60, 40.0, 7600.0, 8000
+        ));
+        assert!(is_live_stream_genuinely_stressed(
+            60.0, 60, 40.0, 2000.0, 8000
+        ));
     }
 
     #[test]

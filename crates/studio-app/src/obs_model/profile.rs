@@ -884,21 +884,22 @@ impl StreamSyncMonitor {
     }
 }
 
-/// Returns true only when live stream telemetry indicates real sustained encoding/CPU/network
-/// stress (not merely 95-99% 3D shader GPU usage while dedicated NVENC hardware holds full FPS).
+/// Returns true only when live telemetry shows real encoder FPS loss or a severe upload
+/// collapse. CPU/GPU utilization alone is intentionally ignored: another app can push CPU to
+/// 100% while the hardware encoder still holds full FPS, and cutting bitrate only blurs the
+/// picture without fixing that CPU load.
 pub fn is_live_stream_genuinely_stressed(
     enc_fps: f64,
     target_fps: i32,
-    cpu_pct: f64,
+    _cpu_pct: f64,
     send_bitrate_kbps: f64,
     target_bitrate_kbps: i32,
 ) -> bool {
     let fps_stressed = target_fps > 0 && enc_fps > 0.5 && enc_fps < (target_fps as f64) * 0.82;
-    let cpu_stressed = cpu_pct >= 93.0;
     let net_stressed = target_bitrate_kbps > 0
         && send_bitrate_kbps > 1.0
         && send_bitrate_kbps < (target_bitrate_kbps as f64) * 0.45;
-    fps_stressed || cpu_stressed || net_stressed
+    fps_stressed || net_stressed
 }
 
 /// Scales the stage physical preview target down to `max_dim` when Eco mode caps preview resolution.

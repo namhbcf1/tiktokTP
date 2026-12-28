@@ -2,6 +2,14 @@
 
 All notable changes to **TikTok LIVE Studio Lite** are documented in this file.
 
+## [v1.10.1] — Sửa Auto-Adapt làm mờ live: giữ 8 Mbps khi 60 FPS ổn định
+
+- **Nguyên nhân live bị mờ**: Auto-Adapt bản 1.10.0 kích hoạt khi CPU ≥ 90% (dù encoder vẫn 60 FPS, `drops=0`, upload ổn) rồi áp ladder chung 1080p60 → gear 720p30 = **2500 kbps**, và không có bước hồi lên. Log thực tế P1/P2 ngày 28/12: target rơi 8000 → 2500 kbps ở P1 sau ~4 phút (t=235s) và P2 sau ~9,5 phút (t=577s), trong khi fps luôn 60, drops luôn 0.
+- **Không cắt bitrate vì CPU/GPU đơn thuần**: `is_live_stream_genuinely_stressed` chỉ còn coi là stress khi encoder FPS thật sự tụt < 82% target hoặc send bitrate < 45% target; CPU 100% hay GPU cao trong lúc FPS giữ 60 không còn kéo giảm chất lượng.
+- **Ladder riêng cho 1080p60**: chỉ giảm bitrate từng bậc −25% (8000 → 6000 → 4500 → 4000 kbps, sàn 4 Mbps với 1080p60), giữ nguyên 1920×1080@60; sau 10 mẫu 3 s liên tiếp khỏe (FPS ≥ 97% target, không stress) và hết cooldown 45 s sẽ tự tăng +50% về tới bitrate đã cấu hình (4000 → 6000 → 8000).
+- Cập nhật mô tả tab **Settings → Adaptive** cho đúng hành vi mới.
+- Kiểm thử: thêm test ladder giảm/tăng, sàn bitrate, CPU spike không cắt bitrate, FPS tụt/upload sụp vẫn giảm; `tiktok-studio-lite` 283 pass / 4 ignored, clippy `-D warnings` sạch.
+
 ## [v1.10.0] — Logo TP trong app + Discord chỉ dán token, tự tìm kênh voice
 
 - **Logo thương hiệu TP trong app**: Trung tâm điều khiển GPUI dùng logo TP (PNG nhúng trong exe) thay ô chữ "t"; icon exe (Windows resource), icon cửa sổ studio/taskbar và icon mặc định của tiến trình dùng cùng logo TP (nhúng sẵn, không phụ thuộc `.runtime`).

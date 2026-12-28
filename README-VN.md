@@ -37,7 +37,9 @@ Mỗi bản phát hành tại [Releases](https://github.com/namhbcf1/tiktokTP/re
 | `tiktokTP.exe --profile=1` (hoặc `2`, `3`) | Mở studio egui hiện có cho hồ sơ tương ứng (P1/P2/P3) |
 | `tiktokTP.exe --self-check` | Chạy kiểm tra headless, không mở giao diện |
 
-## Tính năng của bản fork v1.10.0
+## Tính năng của bản fork v1.10.1
+
+- **Sửa Auto-Adapt làm mờ live (v1.10.1)**: không cắt bitrate khi CPU cao nhưng encoder vẫn giữ 60 FPS; chỉ giảm từng bậc 8000 → 6000 → 4500 → 4000 kbps khi FPS tụt thật hoặc upload sụp, rồi tự hồi về 8000 kbps sau 30 s ổn định. Live 1080p60 luôn giữ đúng độ nét đã cấu hình khi đường truyền và encoder khỏe.
 
 - **Logo thương hiệu TP trong app**: Trung tâm điều khiển dùng logo TP thay ô chữ "t"; icon exe, icon cửa sổ studio và taskbar dùng cùng logo (nhúng sẵn trong exe, không phụ thuộc runtime).
 

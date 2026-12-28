@@ -1359,15 +1359,18 @@ mod tests {
             }
         }
 
-        // High 3D shader GPU usage alone must NOT trigger stress while NVENC holds steady FPS
+        // High CPU or 3D shader GPU usage alone must NOT trigger stress while the encoder holds steady FPS.
         assert!(!is_live_stream_genuinely_stressed(
             59.0, 60, 52.0, 5800.0, 6000
         ));
-        assert!(is_live_stream_genuinely_stressed(
-            42.0, 60, 52.0, 5800.0, 6000
+        assert!(!is_live_stream_genuinely_stressed(
+            59.0, 60, 95.0, 5800.0, 6000
+        ));
+        assert!(!is_live_stream_genuinely_stressed(
+            59.0, 60, 100.0, 5800.0, 6000
         ));
         assert!(is_live_stream_genuinely_stressed(
-            59.0, 60, 95.0, 5800.0, 6000
+            42.0, 60, 52.0, 5800.0, 6000
         ));
         assert!(is_live_stream_genuinely_stressed(
             59.0, 60, 45.0, 1800.0, 6000

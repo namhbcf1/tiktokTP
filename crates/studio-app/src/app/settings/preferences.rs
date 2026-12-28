@@ -551,7 +551,7 @@ impl StudioLiteApp {
                             }
                             SettingsTab::AutoAdapt => {
                                 ui.small(
-                                    "tiktokTP is locked to 1920×1080 @ 60 FPS. Auto-Adapt may only lower the outgoing bitrate when the connection is stressed; it never reduces resolution or FPS.",
+                                    "tiktokTP is locked to 1920×1080 @ 60 FPS. Auto-Adapt only steps the outgoing bitrate down when encoder FPS actually drops or upload collapses (8000 → 6000 → 4500 → 4000 kbps, never below 4 Mbps for 1080p60), then climbs back to your configured bitrate after 30 s of healthy streaming. CPU spikes while FPS holds at 60 are ignored; resolution and FPS are never reduced.",
                                 );
                                 ui.add_space(6.0);
                                 let mut adaptive_bitrate = self.profile.auto_adapt_enabled;
