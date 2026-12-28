@@ -13,8 +13,8 @@
 use super::*;
 use studio_discord::{
     DEVELOPER_PORTAL_URL, DiscordConfig, DiscordController, DiscoveryOutcome, VoiceChannel,
-    VoiceState, discover_voice_channels_blocking, empty_channels_message,
-    invite_url_for_client_id, invite_url_from_token, pick_voice_channel,
+    VoiceState, discover_voice_channels_blocking, empty_channels_message, invite_url_for_client_id,
+    invite_url_from_token, pick_voice_channel,
 };
 
 type DiscoveryResult = Result<DiscoveryOutcome, String>;
@@ -95,7 +95,8 @@ impl StudioLiteApp {
         }
         let token = self.discord.config.normalized_token();
         if token.is_empty() {
-            self.discord.notice = Some(("Dán Bot Token trước khi tìm kênh voice.".to_string(), true));
+            self.discord.notice =
+                Some(("Dán Bot Token trước khi tìm kênh voice.".to_string(), true));
             return;
         }
         if token.len() < 20 || token.contains(char::is_whitespace) {
@@ -115,8 +116,10 @@ impl StudioLiteApp {
         match spawn {
             Ok(_) => {
                 self.discord.discovering = true;
-                self.discord.notice =
-                    Some(("Đang tìm server & kênh voice bot có thể vào...".to_string(), false));
+                self.discord.notice = Some((
+                    "Đang tìm server & kênh voice bot có thể vào...".to_string(),
+                    false,
+                ));
             }
             Err(e) => {
                 self.discord.discovery_rx = None;
@@ -150,9 +153,11 @@ impl StudioLiteApp {
                     self.discord.notice = Some((empty_channels_message(&outcome), true));
                     return;
                 }
-                let chosen =
-                    pick_voice_channel(&outcome.channels, Some(self.discord.config.channel_id.as_str()))
-                        .cloned();
+                let chosen = pick_voice_channel(
+                    &outcome.channels,
+                    Some(self.discord.config.channel_id.as_str()),
+                )
+                .cloned();
                 let count = outcome.channels.len();
                 let guild_count = outcome.guild_count;
                 let bot_name = outcome.bot_name.clone();
@@ -363,7 +368,8 @@ impl StudioLiteApp {
                             let id = target.channel_id.to_string();
                             let selected = self.discord.config.channel_id == id
                                 && self.discord.config.guild_id == target.guild_id.to_string();
-                            if ui.selectable_label(selected, target.label()).clicked() && !selected {
+                            if ui.selectable_label(selected, target.label()).clicked() && !selected
+                            {
                                 self.discord.config.guild_id = target.guild_id.to_string();
                                 self.discord.config.channel_id = id;
                                 let _ = self.save_discord_config();

@@ -54,6 +54,9 @@ mod tests {
         assert_eq!((icon.width, icon.height), (256, 256));
         assert_eq!(icon.rgba.len(), 256 * 256 * 4);
         assert!(icon.ico_path.is_file());
-        assert_eq!(std::fs::metadata(&icon.ico_path).unwrap().len(), BRAND_ICO.len() as u64);
+        assert_eq!(
+            std::fs::metadata(&icon.ico_path).unwrap().len(),
+            BRAND_ICO.len() as u64
+        );
     }
 }

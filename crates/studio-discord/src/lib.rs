@@ -18,7 +18,9 @@ pub use discovery::{
     bot_id_from_token, discover_voice_channels_blocking, empty_channels_message,
     invite_url_for_client_id, invite_url_from_token, pick_voice_channel,
 };
-use discovery::{discover_guilds, empty_channels_message as empty_rooms_error, pick_voice_channel as pick_room};
+use discovery::{
+    discover_guilds, empty_channels_message as empty_rooms_error, pick_voice_channel as pick_room,
+};
 
 use serde::{Deserialize, Serialize};
 use songbird::Songbird;

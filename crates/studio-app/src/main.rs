@@ -16,8 +16,7 @@ use crate::app::{
     run_headless_self_check,
 };
 use crate::win_preview::{
-    attach_parent_console_if_needed, enable_per_monitor_dpi_awareness,
-    focus_existing_window_titled,
+    attach_parent_console_if_needed, enable_per_monitor_dpi_awareness, focus_existing_window_titled,
 };
 use eframe::egui;
 use std::path::PathBuf;

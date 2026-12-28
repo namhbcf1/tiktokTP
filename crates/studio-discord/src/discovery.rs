@@ -168,8 +168,8 @@ pub fn compute_channel_permissions(
     }
     permissions = (permissions & !role_deny) | role_allow;
     if let Some(overwrite) = member_overwrite {
-        permissions = (permissions & !overwrite.deny.bits())
-            | (overwrite.allow.bits() & !ADMINISTRATOR);
+        permissions =
+            (permissions & !overwrite.deny.bits()) | (overwrite.allow.bits() & !ADMINISTRATOR);
     }
     permissions
 }
@@ -367,7 +367,12 @@ mod tests {
     use twilight_model::guild::Permissions;
     use twilight_model::id::Id;
 
-    fn overwrite(id: u64, kind: PermissionOverwriteType, allow: Permissions, deny: Permissions) -> PermissionOverwrite {
+    fn overwrite(
+        id: u64,
+        kind: PermissionOverwriteType,
+        allow: Permissions,
+        deny: Permissions,
+    ) -> PermissionOverwrite {
         PermissionOverwrite {
             allow,
             deny,
@@ -376,7 +381,13 @@ mod tests {
         }
     }
 
-    fn channel(guild_id: u64, guild: &str, channel_id: u64, name: &str, position: i32) -> VoiceChannel {
+    fn channel(
+        guild_id: u64,
+        guild: &str,
+        channel_id: u64,
+        name: &str,
+        position: i32,
+    ) -> VoiceChannel {
         VoiceChannel {
             guild_id,
             guild_name: guild.to_string(),
@@ -418,24 +429,54 @@ mod tests {
 
         // @everyone denies Connect, role A allows it -> allowed again.
         let overwrites = vec![
-            overwrite(guild_id, PermissionOverwriteType::Role, Permissions::empty(), Permissions::CONNECT),
-            overwrite(role_a, PermissionOverwriteType::Role, Permissions::CONNECT, Permissions::empty()),
+            overwrite(
+                guild_id,
+                PermissionOverwriteType::Role,
+                Permissions::empty(),
+                Permissions::CONNECT,
+            ),
+            overwrite(
+                role_a,
+                PermissionOverwriteType::Role,
+                Permissions::CONNECT,
+                Permissions::empty(),
+            ),
         ];
         let effective = compute_channel_permissions(guild_id, bot_id, ok, &[role_a], &overwrites);
         assert!(can_join(effective));
 
         // A member-specific deny of Speak wins over role allows.
         let overwrites = vec![
-            overwrite(role_a, PermissionOverwriteType::Role, Permissions::all(), Permissions::empty()),
-            overwrite(bot_id, PermissionOverwriteType::Member, Permissions::empty(), Permissions::SPEAK),
+            overwrite(
+                role_a,
+                PermissionOverwriteType::Role,
+                Permissions::all(),
+                Permissions::empty(),
+            ),
+            overwrite(
+                bot_id,
+                PermissionOverwriteType::Member,
+                Permissions::empty(),
+                Permissions::SPEAK,
+            ),
         ];
         let effective = compute_channel_permissions(guild_id, bot_id, ok, &[role_a], &overwrites);
         assert!(!can_join(effective));
 
         // Unrelated role/member overwrites are ignored.
         let overwrites = vec![
-            overwrite(3_001, PermissionOverwriteType::Role, Permissions::empty(), Permissions::CONNECT),
-            overwrite(9_999, PermissionOverwriteType::Member, Permissions::empty(), Permissions::CONNECT),
+            overwrite(
+                3_001,
+                PermissionOverwriteType::Role,
+                Permissions::empty(),
+                Permissions::CONNECT,
+            ),
+            overwrite(
+                9_999,
+                PermissionOverwriteType::Member,
+                Permissions::empty(),
+                Permissions::CONNECT,
+            ),
         ];
         let effective = compute_channel_permissions(guild_id, bot_id, ok, &[role_a], &overwrites);
         assert!(can_join(effective));
@@ -447,7 +488,13 @@ mod tests {
             Permissions::empty(),
             Permissions::all(),
         )];
-        let effective = compute_channel_permissions(guild_id, bot_id, Permissions::all().bits(), &[], &overwrites);
+        let effective = compute_channel_permissions(
+            guild_id,
+            bot_id,
+            Permissions::all().bits(),
+            &[],
+            &overwrites,
+        );
         assert!(can_join(effective));
     }
 
@@ -458,8 +505,14 @@ mod tests {
             channel(1, "Server", 11, "Voice 1", 1),
             channel(1, "Server", 12, "TikTok LIVE", 2),
         ];
-        assert_eq!(pick_voice_channel(&rooms, Some("10")).unwrap().channel_id, 10);
-        assert_eq!(pick_voice_channel(&rooms, Some("999")).unwrap().channel_id, 12);
+        assert_eq!(
+            pick_voice_channel(&rooms, Some("10")).unwrap().channel_id,
+            10
+        );
+        assert_eq!(
+            pick_voice_channel(&rooms, Some("999")).unwrap().channel_id,
+            12
+        );
         assert_eq!(pick_voice_channel(&rooms, None).unwrap().channel_id, 12);
 
         let generic = vec![

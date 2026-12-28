@@ -1043,9 +1043,8 @@ impl StudioLiteApp {
                     let gpu_pct = perf["gpuRate"].as_f64().unwrap_or(0.0);
 
                     let mut applied_adapt = None;
-                    let fps_stressed = cur_fps > 0
-                        && enc_fps > 0.5
-                        && enc_fps < (cur_fps as f64) * 0.82;
+                    let fps_stressed =
+                        cur_fps > 0 && enc_fps > 0.5 && enc_fps < (cur_fps as f64) * 0.82;
                     let genuinely_stressed = is_live_stream_genuinely_stressed(
                         enc_fps, cur_fps, cpu_pct, send_br, cur_br,
                     );
@@ -2173,8 +2172,7 @@ impl StudioLiteApp {
                                     format!("Engine v{ver} ready (Standalone)");
                                 self.busy_label = Some("Starting engine...".into());
                                 if self.win32_window_icons.is_none()
-                                    && let Some(icon) =
-                                        crate::branding::load_brand_icon()
+                                    && let Some(icon) = crate::branding::load_brand_icon()
                                 {
                                     self.win32_window_icons =
                                         OwnedWin32WindowIcons::load_from_ico(&icon.ico_path);
