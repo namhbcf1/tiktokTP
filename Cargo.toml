@@ -7,15 +7,16 @@ members = [
     "crates/studio-installer",
 ]
 exclude = [
+    "vendor/songbird",
     "reference-js/rust/ingest-selector-rs",
     "reference-js/rust/bandwidth-probe-rs",
     "reference-js/rust/auto-adapt-rs",
 ]
 
 [workspace.package]
-version = "1.11.0"
+version = "1.11.1"
 edition = "2024"
-rust-version = "1.91"
+rust-version = "1.94"
 license = "GPL-3.0-only"
 
 [workspace.lints.clippy]
@@ -30,3 +31,6 @@ strip = "symbols"
 
 [profile.release.package.studio-installer]
 opt-level = "s"
+
+[patch.crates-io]
+songbird = { path = "vendor/songbird" }
