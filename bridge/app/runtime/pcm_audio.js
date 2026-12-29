@@ -163,7 +163,8 @@ function createPcmAudioReceiver({
   function connect() {
     if (closed || socket || connecting) return;
     connecting = true;
-    const sock = net.createConnection({ host: connectHost, port });
+    const actualPort = require('./live_health').boundPort(connectHost, port);
+    const sock = net.createConnection({ host: connectHost, port: actualPort });
     sock.setNoDelay(true);
     // A healthy router sends packets even in silence. Reconnect a half-open socket.
     sock.setTimeout(3000,()=>sock.destroy());
@@ -172,7 +173,7 @@ function createPcmAudioReceiver({
     sock.on('connect', () => {
       connecting = false;
       lastError = '';
-      logger(`PCM audio P${slot}: connected to TP Audio Router 127.0.0.1:${port} audioId=${audioId}`);
+      logger(`PCM audio P${slot}: connected to TP Audio Router ${connectHost}:${actualPort} audioId=${audioId}`);
     });
     sock.on('data', (chunk) => {
       if (closed || !audioId || socket !== sock) return;

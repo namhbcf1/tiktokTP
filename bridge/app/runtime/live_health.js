@@ -16,8 +16,12 @@ function check({lan,net,router,pcm,muted,video}) {
     errors.push('Chưa có hình LANStream 1080p đang chạy');
   else if (lan.fps<55) warnings.push('FPS nguồn dưới 55');
   if (!lan?.audio) errors.push('Mất kết nối tiếng Máy 1');
-  if (!router?.active || !router?.enabled) errors.push('Kiểm tra kênh game của TP Audio Router');
-  if (!pcm || muted) errors.push('Kênh PCM chưa vào tiktokTP hoặc đã tắt tiếng');
+  if (!router) errors.push('Không nhận được trạng thái TP Audio Router');
+  else if (router.port === 0) errors.push('TP Audio Router chưa mở được cổng PCM');
+  else if (!router.enabled) errors.push('Kênh game đang tắt trong TP Audio Router');
+  else if (!router.active) errors.push('TP Audio Router chưa nhận tiếng game từ LANStream');
+  if (muted) errors.push('Kênh PCM đang tắt tiếng trong tiktokTP');
+  else if (!pcm) errors.push('tiktokTP chưa nhận dữ liệu PCM');
   if (router && !router.signal) warnings.push('Game đang im lặng');
   if (router?.micOn && router.mic<=-68) warnings.push('Chưa thấy tín hiệu mic');
   if (net?.loss>=3 || net?.jitter>8 || net?.ping>35) warnings.push('Mạng dao động');
@@ -47,4 +51,10 @@ async function beforeLive(state,layers,channels) {
   if(!result.ok) throw new Error('P'+n+' · '+result.errors.join(' · '));
   return result;
 }
-module.exports={check,beforeLive};
+function boundPort(host, preferred, health) {
+  if (health === undefined) health = read('router');
+  if (!['127.0.0.1','localhost'].includes(host) || !Array.isArray(health?.slots)) return preferred;
+  const port = health.slots.find(s => s?.preferredPort === preferred)?.port;
+  return Number.isInteger(port) && port > 0 && port <= 65535 ? port : preferred;
+}
+module.exports={check,beforeLive,boundPort};

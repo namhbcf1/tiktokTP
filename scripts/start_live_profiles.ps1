@@ -40,11 +40,21 @@ if ($routerProc.Count -eq 0) {
     Info ("  TP Audio Router dang chay san (PID " + $routerProc[0].Id + ").")
 }
 
-Info '  Cho router mo du 3 cong PCM 127.0.0.1:47611 / 47612 / 47613 ...'
+Info '  Cho router mo du 3 cong PCM ...'
 $deadline = (Get-Date).AddSeconds(25)
 $listening = @()
 do {
-    $listening = @($ports | Where-Object { Get-NetTCPConnection -State Listen -LocalPort $_ -ErrorAction SilentlyContinue })
+    $owners = @(Get-Process -Name 'tp-audio-router' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
+    try {
+        $health = Get-Content -Raw -LiteralPath "$env:LOCALAPPDATA\TPHealth\router.json" -ErrorAction Stop | ConvertFrom-Json
+        if ($owners -contains $health.pid -and $health.slots.Count -eq 3) {
+            $ports = @($health.slots | ForEach-Object { [int]$_.port })
+        }
+    } catch {}
+    $listening = @($ports | Select-Object -Unique | Where-Object {
+        $_ -gt 0 -and (Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 -LocalPort $_ -ErrorAction SilentlyContinue |
+            Where-Object { $owners -contains $_.OwningProcess })
+    })
     if ($listening.Count -eq 3) { break }
     Start-Sleep -Milliseconds 300
 } while ((Get-Date) -lt $deadline)
