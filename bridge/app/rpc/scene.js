@@ -315,7 +315,8 @@ module.exports = function createSceneRpcHandlers(ctx) {
       ? params.layers.filter((layer) => layer.visible !== false)
       : [];
     const desiredIds = new Set(desiredLayers.map((l) => String(l.id)));
-    const desiredAudios = Array.isArray(params.audioChannels) ? params.audioChannels : [];
+    const { sceneAudio, isRouterPcmChannel, slot } = require('../runtime/live_health');
+    const desiredAudios = sceneAudio(desiredLayers, params.audioChannels);
 
     // Real MediaSDK dual-scene GPU transition when switching to a different scene with a non-Cut transition.
     // Verified against TikTok LIVE Studio 1.41.2 (8504.a255e9e0.js): attach CANVAS_FILTER_TRANSITION
@@ -518,16 +519,6 @@ module.exports = function createSceneRpcHandlers(ctx) {
         const k = String(l.kind || '').trim().toLowerCase();
         return k === 'window' || k === 'game';
       });
-    // TP Audio Router PCM channels: kind 'pcm' carries the router's mixed
-    // mic+LANStream stream in `device.routerPort` (or device.name pcm://...).
-    const isRouterPcmChannel = (a) => {
-      if (!a) return false;
-      if (String(a.kind || '').trim().toLowerCase() === 'pcm') return true;
-      const dev = a.device && typeof a.device === 'object' ? a.device : {};
-      if (dev.routerPcm === true) return true;
-      if (Number.isFinite(Number(dev.routerPort)) && Number(dev.routerPort) > 0) return true;
-      return String(dev.id || '').trim().toLowerCase().startsWith('pcm://');
-    };
     const needsDefaultMic = desiredAudios.some((a) => {
       if (!a || isRouterPcmChannel(a)) return false;
       const k = String(a.kind || 'mic').trim().toLowerCase();
@@ -1300,8 +1291,8 @@ module.exports = function createSceneRpcHandlers(ctx) {
       if (item.pcm) {
         // TP Audio Router channel: keep an existing live receiver and just
         // refresh its controls; create a new PCM receiver only when absent.
-        const endpoint = pcmAudio.resolveRouterEndpoint(1, ch, state.pcmRouterPortBase);
-        if (existing && existing.routerPcm && existing.deviceId === `pcm://${endpoint.host}:${endpoint.port}`) {
+        const endpoint = pcmAudio.resolveRouterEndpoint(slot(), ch, state.pcmRouterPortBase);
+        if (existing && existing.routerPcm && !existing.pcmSdkError && existing.deviceId === `pcm://${endpoint.host}:${endpoint.port}`) {
           existing.lastChannel = { ...ch, kind: 'mic' };
           await capture.applyControls(callMediaSdk, existing).catch(err =>
             warnScene('setAudioUniAttr', err, { audioId: existing.audioId }));
@@ -1313,14 +1304,23 @@ module.exports = function createSceneRpcHandlers(ctx) {
         }
         try {
           if (state.pcmStartErrors) state.pcmStartErrors.delete(clientAid);
-          const rx = pcmAudio.createPcmAudioReceiver({
-            callMediaSdk,
-            state,
-            slot: 1,
-            channel: ch,
-            logger: (msg) => sendEvent('bridge.log', { message: msg }),
-          });
-          await rx.start();
+          for (let attempt = 0; attempt < 3; attempt++) {
+            const rx = pcmAudio.createPcmAudioReceiver({
+              callMediaSdk,
+              state,
+              slot: slot(),
+              channel: ch,
+              applyControls: capture.applyControls,
+              logger: (msg) => sendEvent('bridge.log', { message: msg }),
+            });
+            try {
+              await rx.start();
+              break;
+            } catch (err) {
+              if (attempt === 2) throw err;
+              await new Promise(resolve => setTimeout(resolve, 300 * (attempt + 1)));
+            }
+          }
         } catch (err) {
           if (!state.pcmStartErrors) state.pcmStartErrors = new Map();
           state.pcmStartErrors.set(clientAid, String(err?.message || err));

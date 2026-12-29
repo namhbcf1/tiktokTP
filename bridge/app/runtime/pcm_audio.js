@@ -82,6 +82,7 @@ function createPcmAudioReceiver({
   logger = () => {},
   host,
   portBase,
+  applyControls,
 } = {}) {
   const endpoint = resolveRouterEndpoint(slot, channel, portBase ?? state?.pcmRouterPortBase);
   const port = endpoint.port;
@@ -164,6 +165,10 @@ function createPcmAudioReceiver({
     };
     entry.stopRouterPcm = stop;
     if (state && state.audioChannelMap) state.audioChannelMap.set(clientId, entry);
+    if (applyControls) {
+      try { await applyControls(callMediaSdk, entry); }
+      catch (err) { await stop(); throw err; }
+    }
     connect();
     return { started: true, audioId, port };
   }
@@ -176,7 +181,20 @@ function createPcmAudioReceiver({
     const sock = net.createConnection({ host: connectHost, port: actualPort });
     sock.setNoDelay(true);
     // A healthy router sends packets even in silence. Reconnect a half-open socket.
-    sock.setTimeout(3000,()=>sock.destroy());
+    sock.setTimeout(3000, () => {
+      if (entry) entry.pcmSocketError = 'Router không gửi dữ liệu trong 3 giây';
+      sock.destroy();
+    });
+    let packetAt = Date.now();
+    const watch = setInterval(() => {
+      if (closed || socket !== sock) return;
+      const mapped = require('./live_health').boundPort(connectHost, port, undefined, actualPort);
+      if (mapped !== actualPort || Date.now() - packetAt > 3500) {
+        sock.destroy();
+      }
+    }, 1000);
+    watch.unref();
+    sock.once('close', () => clearInterval(watch));
     socket = sock;
     rest = Buffer.alloc(0);
     sock.on('connect', () => {
@@ -203,7 +221,7 @@ function createPcmAudioReceiver({
       }
       for (const pcm of packets) {
         lastPeak = peakOfPacket(pcm);
-        lastPacketAt = Date.now();
+        lastPacketAt = packetAt = Date.now();
         hasSignal = lastPeak > 0.0005;
         if (entry) {
           entry.pcmPackets += 1;
@@ -256,6 +274,7 @@ function createPcmAudioReceiver({
     // The router sends interleaved stereo f32; MediaSDK UpdatePCM expects
     // planar buffers: bufferL and bufferR each hold `frames` floats.
     const interleaved = pending.shift();
+    const sourceSocket = socket;
     inflight = true;
     const frames = interleaved.length / 8;
     const left = Buffer.alloc(frames * 4);
@@ -270,6 +289,7 @@ function createPcmAudioReceiver({
       buffer: { bufferL: left, bufferR: right },
     })
       .then(() => {
+        if (closed || sourceSocket !== socket) return;
         framesSent += frames;
         if (entry && !closed && socket && !socket.destroyed) {
           entry.pcmFrames = framesSent;
@@ -304,7 +324,7 @@ function createPcmAudioReceiver({
     if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
     if (socket) { try { socket.destroy(); } catch {} socket = null; }
     pending = [];
-    if (state && state.audioChannelMap && entry) {
+    if (entry && state?.audioChannelMap?.get(clientId) === entry) {
       state.audioChannelMap.delete(clientId);
     }
     if (entry) entry._released = true;
