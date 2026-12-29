@@ -159,7 +159,8 @@ function createPcmAudioReceiver({
       pcmLastPacketAt: 0,
       pcmSocketConnected: false,
       pcmEndpoint: '',
-      pcmLastError: '',
+      pcmSocketError: '',
+      pcmSdkError: '',
     };
     entry.stopRouterPcm = stop;
     if (state && state.audioChannelMap) state.audioChannelMap.set(clientId, entry);
@@ -171,6 +172,7 @@ function createPcmAudioReceiver({
     if (closed || socket || connecting) return;
     connecting = true;
     const actualPort = require('./live_health').boundPort(connectHost, port);
+    if (entry) entry.pcmEndpoint = `${connectHost}:${actualPort}`;
     const sock = net.createConnection({ host: connectHost, port: actualPort });
     sock.setNoDelay(true);
     // A healthy router sends packets even in silence. Reconnect a half-open socket.
@@ -183,7 +185,8 @@ function createPcmAudioReceiver({
       if (entry) {
         entry.pcmSocketConnected = true;
         entry.pcmEndpoint = `${connectHost}:${actualPort}`;
-        entry.pcmLastError = '';
+        entry.pcmSocketError = '';
+        entry.pcmSdkError = '';
       }
       logger(`PCM audio P${slot}: connected to TP Audio Router ${connectHost}:${actualPort} audioId=${audioId}`);
     });
@@ -193,6 +196,7 @@ function createPcmAudioReceiver({
       const { packets, rest: tail, corrupt } = parsePackets(combined);
       rest = corrupt ? Buffer.alloc(0) : tail;
       if (corrupt) {
+        if (entry) entry.pcmSocketError = 'Dữ liệu PCM sai định dạng';
         logger(`PCM audio P${slot}: stream from router was malformed; reconnecting`);
         sock.destroy();
         return;
@@ -216,7 +220,7 @@ function createPcmAudioReceiver({
       if (entry) {
         entry.pcmSocketConnected = false;
         entry.pcmConnected = false;
-        entry.pcmLastError = lastError;
+        entry.pcmSocketError = lastError;
       }
       if (socket === sock) socket = null;
       scheduleReconnect();
@@ -273,7 +277,8 @@ function createPcmAudioReceiver({
           entry.pcmSignal = hasSignal;
           entry.pcmPeak = lastPeak;
           entry.pcmLastPacketAt = lastPacketAt;
-          entry.pcmLastError = '';
+          entry.pcmSocketError = '';
+          entry.pcmSdkError = '';
           setState({});
         }
         if (state && state.activeAudioIds && audioId && !state.activeAudioIds.includes(audioId)) {
@@ -284,7 +289,7 @@ function createPcmAudioReceiver({
         lastError = String(err && err.message ? err.message : err);
         if (entry) {
           entry.pcmConnected = false;
-          entry.pcmLastError = lastError;
+          entry.pcmSdkError = lastError;
         }
         // SDK rejected the frame (e.g. channel closing): stop pumping until reconnect.
       })

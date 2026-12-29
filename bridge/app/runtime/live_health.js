@@ -25,7 +25,7 @@ function check({lan,net,router,pcm,muted,video,pcmReason}) {
   else if (port === 0) errors.push('TP Audio Router chưa mở được cổng PCM');
   else if (!router.enabled) errors.push('Kênh game đang tắt trong TP Audio Router');
   else if (!router.active) errors.push('TP Audio Router chưa nhận tiếng game từ LANStream');
-  else if (router.connected === false) errors.push('tiktokTP chưa kết nối tới cổng PCM của TP Audio Router');
+  else if (router.connected === false) errors.push('Router chưa có kết nối PCM ở cổng '+port+(pcmReason?' — '+pcmReason:''));
   else routerReady = true;
   if (muted) errors.push('Kênh PCM đang tắt tiếng trong tiktokTP');
   else if (!pcm && routerReady) errors.push(pcmReason || 'tiktokTP chưa nhận dữ liệu PCM');
@@ -42,6 +42,7 @@ async function beforeLive(state,layers,channels) {
   const expected=n===1?'LANStream Capture Card':'LANStream Capture P'+n;
   const ch=channels.find(c=>c.device?.routerPcm || String(c.device?.id||'').startsWith('pcm://'));
   const entry=ch && state.audioChannelMap.get(String(ch.id));
+  const startError=ch && state.pcmStartErrors?.get(String(ch.id));
   const first=entry?.pcmFrames||0;
   const firstPackets=entry?.pcmPackets||0;
   const end=Date.now()+12000;
@@ -51,9 +52,10 @@ async function beforeLive(state,layers,channels) {
     const fresh=Boolean(entry?.pcmLastPacketAt && Date.now()-entry.pcmLastPacketAt<1500);
     const pcm=entry?.pcmConnected && entry.pcmFrames>first && fresh;
     let pcmReason='';
-    if (!entry) pcmReason='Không tìm thấy kênh Router PCM trong profile P'+n;
-    else if (entry.pcmLastError) pcmReason='MediaSDK chưa nhận PCM: '+entry.pcmLastError;
-    else if (!entry.pcmSocketConnected) pcmReason='tiktokTP chưa kết nối được Router PCM'+(entry.pcmEndpoint?' ('+entry.pcmEndpoint+')':'');
+    if (!ch) pcmReason='Không tìm thấy kênh Router PCM trong profile P'+n;
+    else if (!entry) pcmReason=startError?'Không tạo được kênh PCM: '+startError:'Không tìm thấy kênh Router PCM trong profile P'+n;
+    else if (entry.pcmSdkError) pcmReason='MediaSDK chưa nhận PCM: '+entry.pcmSdkError;
+    else if (!entry.pcmSocketConnected) pcmReason='tiktokTP chưa kết nối được Router PCM'+(entry.pcmEndpoint?' ('+entry.pcmEndpoint+')':'')+(entry.pcmSocketError?': '+entry.pcmSocketError:'');
     else if (packets<=firstPackets) pcmReason='Router chưa gửi gói PCM tới tiktokTP'+(entry.pcmEndpoint?' ('+entry.pcmEndpoint+')':'');
     else if (!(entry.pcmFrames>first)) pcmReason='Router đã gửi PCM nhưng MediaSDK chưa nhận';
     else if (!fresh) pcmReason='Router ngừng gửi PCM';
@@ -71,7 +73,14 @@ async function beforeLive(state,layers,channels) {
 function boundPort(host, preferred, health) {
   if (health === undefined) health = read('router');
   if (!['127.0.0.1','localhost'].includes(host) || !Array.isArray(health?.slots)) return preferred;
-  const port = health.slots.find(s => s?.preferredPort === preferred)?.port;
+  let slot = health.slots.find(s => s?.preferredPort === preferred);
+  if (!slot && health.slots.length === 3) {
+    // Router may be configured with another port_base; the profile slot is still
+    // the source of truth for P1/P2/P3 (47611/47612/47613).
+    const idx = [47611,47612,47613].indexOf(preferred);
+    if (idx >= 0) slot = health.slots[idx];
+  }
+  const port = slot?.port;
   return Number.isInteger(port) && port > 0 && port <= 65535 ? port : preferred;
 }
 module.exports={check,beforeLive,boundPort};

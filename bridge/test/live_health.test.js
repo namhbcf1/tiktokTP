@@ -31,7 +31,12 @@ test('compatible active router with missing PCM reports PCM',()=>{
 test('compatible router with no PCM client reports the missing connection',()=>{
  const v=check({...ready,router:{...ready.router,connected:false},pcm:false});
  assert.equal(v.ok,false);
- assert.deepEqual(v.errors,['tiktokTP chưa kết nối tới cổng PCM của TP Audio Router']);
+ assert.deepEqual(v.errors,['Router chưa có kết nối PCM ở cổng 47611']);
+});
+test('missing Router PCM client includes the local PCM diagnostic',()=>{
+ const v=check({...ready,router:{...ready.router,connected:false},pcm:false,pcmReason:'tiktokTP chưa kết nối được Router PCM (127.0.0.1:47611): connect ECONNREFUSED'});
+ assert.equal(v.ok,false);
+ assert.deepEqual(v.errors,['Router chưa có kết nối PCM ở cổng 47611 — tiktokTP chưa kết nối được Router PCM (127.0.0.1:47611): connect ECONNREFUSED']);
 });
 test('PCM failure reason replaces the generic message when provided',()=>{
  const v=check({...ready,pcm:false,pcmReason:'Router đã gửi PCM nhưng MediaSDK chưa nhận'});

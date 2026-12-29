@@ -1312,6 +1312,7 @@ module.exports = function createSceneRpcHandlers(ctx) {
           state.audioChannelMap.delete(clientAid);
         }
         try {
+          if (state.pcmStartErrors) state.pcmStartErrors.delete(clientAid);
           const rx = pcmAudio.createPcmAudioReceiver({
             callMediaSdk,
             state,
@@ -1321,6 +1322,8 @@ module.exports = function createSceneRpcHandlers(ctx) {
           });
           await rx.start();
         } catch (err) {
+          if (!state.pcmStartErrors) state.pcmStartErrors = new Map();
+          state.pcmStartErrors.set(clientAid, String(err?.message || err));
           warnScene('startPcmAudio', err, { channelId: clientAid });
         }
         continue;
