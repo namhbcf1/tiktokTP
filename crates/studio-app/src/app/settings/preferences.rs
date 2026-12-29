@@ -54,7 +54,6 @@ impl StudioLiteApp {
         let mut open = self.show_settings_modal;
         let mut clicked_done_settings = false;
         let canvas_size: Option<(i32, i32)> = None;
-        let mut run_speedtest_calc = false;
         let mut browse_record_dir = false;
         let mut open_adv_audio = false;
         let mut monitor_device_changed = false;
@@ -325,32 +324,17 @@ impl StudioLiteApp {
                                         egui::Button::new("Apply Low-End Preset (keep 1080p60)"),
                                     )
                                     .on_hover_text(
-                                        "Lowers bitrate ceilings and preview work only. Output stays 1920×1080 @ 60 FPS.",
+                                        "Lowers audio bitrate and preview work only. Output stays 1920×1080 @ 60 FPS.",
                                     )
                                     .clicked()
                                 {
                                     apply_low_end_preset = true;
                                 }
                                 ui.small(
-                                    "Output stays 1920×1080 @ 60 FPS. Caps video at 1800 kbps and audio at 128 kbps (keeps lower values you already use), turns on Low Power Preview, Low-End Mode and Eco Mode, hides Live Feed and turns off gift-image downloads. Keeps your encoder choice.",
+                                    "Output stays 1920×1080 @ 60 FPS. Keeps video automatic and caps audio at 128 kbps (keeps lower values you already use), turns on Low Power Preview, Low-End Mode and Eco Mode, hides Live Feed and turns off gift-image downloads. Keeps your encoder choice.",
                                 );
 
-                                ui.horizontal(|ui| {
-                                    ui.label("Video Bitrate");
-                                    if ui
-                                        .add_enabled(
-                                            !self.is_live,
-                                            egui::Slider::new(
-                                                &mut self.profile.bitrate_kbps,
-                                                800..=12_000,
-                                            )
-                                            .suffix(" kbps"),
-                                        )
-                                        .changed()
-                                    {
-                                        self.save_profile();
-                                    }
-                                });
+                                ui.label("LIVE video • Auto 8–12 Mbps • 1080p60");
 
                                 egui::ComboBox::from_label("Audio Bitrate")
                                     .selected_text(format!(
@@ -427,26 +411,6 @@ impl StudioLiteApp {
                                     }
                                 });
 
-                                ui.separator();
-                                ui.label(RichText::new("Bandwidth Preset").strong().size(12.5));
-                                ui.horizontal(|ui| {
-                                    ui.label("Upload Speed");
-                                    ui.add(
-                                        egui::DragValue::new(&mut self.profile.probe_upload_mbps)
-                                            .range(0.5..=200.0)
-                                            .speed(0.5)
-                                            .suffix(" Mbps"),
-                                    );
-                                    if ui
-                                        .add_enabled(
-                                            self.can_resize_canvas(),
-                                            egui::Button::new("Apply Preset"),
-                                        )
-                                        .clicked()
-                                    {
-                                        run_speedtest_calc = true;
-                                    }
-                                });
                             }
                             SettingsTab::Audio => {
                                 ui.label(RichText::new("Audio Mixer").strong().size(12.5));
@@ -536,7 +500,7 @@ impl StudioLiteApp {
                                         .show_ui(ui, |_| {});
                                 });
                                 ui.small(
-                                    "Locked by tiktokTP: resolution, orientation and frame rate are always 1920×1080 @ 60 FPS for both LIVE and recording. Only bitrate and preview savings remain adjustable.",
+                                    "Locked by tiktokTP: resolution, orientation and frame rate are always 1920×1080 @ 60 FPS for both LIVE and recording. LIVE video bitrate adjusts automatically.",
                                 );
                                 ui.add_space(6.0);
                                 if ui
@@ -551,17 +515,8 @@ impl StudioLiteApp {
                             }
                             SettingsTab::AutoAdapt => {
                                 ui.small(
-                                    "tiktokTP is locked to 1920×1080 @ 60 FPS. Auto-Adapt only steps the outgoing bitrate down when encoder FPS actually drops or upload collapses (8000 → 6000 → 4500 → 4000 kbps, never below 4 Mbps for 1080p60), then climbs back to your configured bitrate after 30 s of healthy streaming. CPU spikes while FPS holds at 60 are ignored; resolution and FPS are never reduced.",
+                                    "Automatic video bitrate uses outgoing data rate, network delay, dropped frames and encoder FPS. The target stays between 8 and 12 Mbps at 1080p60.",
                                 );
-                                ui.add_space(6.0);
-                                let mut adaptive_bitrate = self.profile.auto_adapt_enabled;
-                                if ui
-                                    .checkbox(&mut adaptive_bitrate, "Adaptive bitrate only (1080p60 stays fixed)")
-                                    .changed()
-                                {
-                                    self.profile.auto_adapt_enabled = adaptive_bitrate;
-                                    self.save_profile();
-                                }
                             }
                             SettingsTab::Hotkeys => {
                                 ui.small("LIVE highlights require TikTok access and 2 minutes on air. For games, use Ctrl or Alt with a key, or F1–F12.");
@@ -770,9 +725,6 @@ impl StudioLiteApp {
         if monitor_device_changed {
             self.push_monitor_device();
             self.save_profile();
-        }
-        if run_speedtest_calc {
-            self.apply_speedtest_recommendation();
         }
         if cancel_engine_dl {
             self.engine_download_cancel.store(true, Ordering::SeqCst);

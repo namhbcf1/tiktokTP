@@ -110,12 +110,17 @@ impl StudioLiteApp {
                             (secs % 3600) / 60,
                             secs % 60
                         );
-                        let health = link_health(
-                            self.telemetry_bitrate_kbps,
-                            self.profile.bitrate_kbps,
-                            self.health_drop_delta,
-                            self.health_ticks,
-                        );
+                        let health =
+                            if !self.gpu_balance.fresh() || self.stream_sync_status.is_some() {
+                                LinkHealth::Unknown
+                            } else {
+                                link_health(
+                                    self.telemetry_bitrate_kbps,
+                                    self.profile.bitrate_kbps,
+                                    self.health_drop_delta,
+                                    self.health_ticks,
+                                )
+                            };
                         let (dot, tip) = match health {
                             LinkHealth::Good => (STATE_EMERALD, "Connection good"),
                             LinkHealth::Fair => (STATE_AMBER, "Connection unstable"),
@@ -262,8 +267,8 @@ impl StudioLiteApp {
                             TEXT_SECONDARY,
                         );
                         if self.is_live {
-                            if self.health_ticks == 0 {
-                                paint_telemetry_pill(ui, "Awaiting stats", TEXT_SECONDARY);
+                            if !self.gpu_balance.fresh() {
+                                paint_telemetry_pill(ui, "Chờ số liệu LIVE", STATE_AMBER);
                             } else {
                                 paint_telemetry_pill(
                                     ui,
@@ -277,7 +282,10 @@ impl StudioLiteApp {
                         }
                         if let Some(sync_msg) = &self.stream_sync_status {
                             paint_telemetry_pill(ui, sync_msg, STATE_AMBER);
-                        } else if self.is_live && self.telemetry_delay_ms >= 800 {
+                        } else if self.is_live
+                            && self.gpu_balance.fresh()
+                            && self.telemetry_delay_ms >= 800
+                        {
                             let delay_col = if self.telemetry_delay_ms >= 2500 {
                                 STATE_AMBER
                             } else {

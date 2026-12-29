@@ -62,7 +62,7 @@ function peakOfPacket(pcm) {
 /** Resolves the router TCP port for a tiktokTP audio channel.
  * Priority: explicit channel `device.routerPort` -> `pcm://host:port` id ->
  * (state.pcmRouterPortBase || 47610) + profile slot -> 47611. */
-function resolveRouterEndpoint(slot, channel, portBase) {
+function resolveRouterEndpoint(slot, channel = {}, portBase) {
   const dev = channel && typeof channel === 'object' && channel.device && typeof channel.device === 'object' ? channel.device : {};
   const explicit = Number(dev.routerPort);
   if (Number.isInteger(explicit) && explicit > 0 && explicit < 65536) return { port: explicit, host: dev.host || '127.0.0.1' };
@@ -71,7 +71,7 @@ function resolveRouterEndpoint(slot, channel, portBase) {
   if (m) return { port: Number(m[2]), host: m[1] || '127.0.0.1' };
   const envSlot = Number(process.env.TTL_PROFILE_SLOT);
   const effectiveSlot = Number.isInteger(envSlot) && envSlot >= 1 && envSlot <= 3 ? envSlot : Number(slot) || 1;
-  return { port: routerPortForSlot(effectiveSlot, portBase ?? (state && state.pcmRouterPortBase)), host: '127.0.0.1' };
+  return { port: routerPortForSlot(effectiveSlot, portBase), host: '127.0.0.1' };
 }
 
 function createPcmAudioReceiver({
@@ -83,7 +83,7 @@ function createPcmAudioReceiver({
   host,
   portBase,
 } = {}) {
-  const endpoint = resolveRouterEndpoint(slot, channel, portBase);
+  const endpoint = resolveRouterEndpoint(slot, channel, portBase ?? state?.pcmRouterPortBase);
   const port = endpoint.port;
   const connectHost = host || endpoint.host || '127.0.0.1';
   const clientId = String(channel.id || `pcm_slot_${slot}`);
@@ -141,7 +141,7 @@ function createPcmAudioReceiver({
       audioId,
       audioCaptureId: '',
       kind: 'pcm',
-      deviceId: `pcm://127.0.0.1:${port}`,
+      deviceId: `pcm://${connectHost}:${port}`,
       isLyrax: false,
       requestedLyrax: false,
       lastChannel: { ...channel, kind: 'mic' },
@@ -165,6 +165,8 @@ function createPcmAudioReceiver({
     connecting = true;
     const sock = net.createConnection({ host: connectHost, port });
     sock.setNoDelay(true);
+    // A healthy router sends packets even in silence. Reconnect a half-open socket.
+    sock.setTimeout(3000,()=>sock.destroy());
     socket = sock;
     rest = Buffer.alloc(0);
     sock.on('connect', () => {
@@ -173,9 +175,7 @@ function createPcmAudioReceiver({
       logger(`PCM audio P${slot}: connected to TP Audio Router 127.0.0.1:${port} audioId=${audioId}`);
     });
     sock.on('data', (chunk) => {
-      if (closed || audioId !== '') {
-        // keep reading; audioId is created before connect
-      }
+      if (closed || !audioId || socket !== sock) return;
       const combined = rest.length ? Buffer.concat([rest, chunk]) : chunk;
       const { packets, rest: tail, corrupt } = parsePackets(combined);
       rest = corrupt ? Buffer.alloc(0) : tail;
@@ -200,6 +200,11 @@ function createPcmAudioReceiver({
       scheduleReconnect();
     });
     sock.on('close', () => {
+      if (socket && socket !== sock) return;
+      pending = [];
+      lastPeak = 0;
+      hasSignal = false;
+      if (!closed) setState({ pcmConnected: false, pcmPeak: 0, pcmSignal: false });
       connecting = false;
       if (socket === sock) socket = null;
       if (!closed) scheduleReconnect();
@@ -234,7 +239,7 @@ function createPcmAudioReceiver({
     })
       .then(() => {
         framesSent += frames;
-        if (entry) {
+        if (entry && !closed && socket && !socket.destroyed) {
           entry.pcmFrames = framesSent;
           entry.pcmConnected = true;
           entry.pcmSignal = hasSignal;

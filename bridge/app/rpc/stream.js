@@ -844,7 +844,7 @@ function createStreamRpcHandlers(ctx) {
     // Never apply a mismatched layout to a live canvas, including stale requests.
     if (!state.activeStreamId || params.streamId !== state.activeStreamId ||
         Number(params.width) !== state.canvasWidth || Number(params.height) !== state.canvasHeight ||
-        !(Number(params.fps) > 0 && Number(params.fps) <= state.canvasFps)) {
+        !(Number(params.fps) > 0 && Number(params.fps) === state.canvasFps)) {
       throw new Error('LIVE adaptation must preserve the active canvas and frame rate limit.');
     }
     return callMediaSdk('ls_videoqualitymanager.ReconfigVideoOutput', {
@@ -931,6 +931,7 @@ function createStreamRpcHandlers(ctx) {
     return {
       ready: true,
       isStreaming,
+      reconnecting: Boolean(sid && sid === state.activeStreamId && ['connecting', 'reconnecting'].includes(state.lastStreamEvent?.status) && (!isStreaming || !(Number(rtmp?.sendBitrate) > 0))),
       screenChecks,
       lastStreamError: state.lastStreamError || null,
       videoEncoder: state.activeVideoEncoder || null,

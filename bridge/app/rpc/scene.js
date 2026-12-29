@@ -1300,7 +1300,8 @@ module.exports = function createSceneRpcHandlers(ctx) {
       if (item.pcm) {
         // TP Audio Router channel: keep an existing live receiver and just
         // refresh its controls; create a new PCM receiver only when absent.
-        if (existing && existing.routerPcm) {
+        const endpoint = pcmAudio.resolveRouterEndpoint(1, ch, state.pcmRouterPortBase);
+        if (existing && existing.routerPcm && existing.deviceId === `pcm://${endpoint.host}:${endpoint.port}`) {
           existing.lastChannel = { ...ch, kind: 'mic' };
           await capture.applyControls(callMediaSdk, existing).catch(err =>
             warnScene('setAudioUniAttr', err, { audioId: existing.audioId }));
@@ -1350,6 +1351,9 @@ module.exports = function createSceneRpcHandlers(ctx) {
       await ctx.reconcileVisualAudioMonitors();
     }
     const surfaceReady = await stSurfacePromise;
+    if (params.prepareLive) {
+      await require('../runtime/live_health').beforeLive(state,desiredLayers,desiredAudios);
+    }
 
     return {
       synced: true,

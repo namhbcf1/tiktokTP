@@ -112,7 +112,11 @@ fn engine_label(project_root: &Path) -> Option<String> {
     studio_core::bridge_client::staged_runtime_version(project_root)
 }
 
+mod health;
+
 struct ControlCenter {
+    health: [health::Card; 3],
+    startup: Option<std::process::Child>,
     project_root: PathBuf,
     running: [bool; 3],
     engine: Option<String>,
@@ -124,6 +128,8 @@ impl ControlCenter {
     fn new(project_root: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut this = Self {
             project_root,
+            health: Default::default(),
+            startup: None,
             running: [false; 3],
             engine: None,
             error: None,
@@ -171,6 +177,23 @@ impl ControlCenter {
     /// Re-reads live state. Returns `true` when anything displayed changed.
     fn refresh(&mut self) -> bool {
         let mut changed = false;
+        if let Some(child) = self.startup.as_mut() {
+            match child.try_wait() {
+                Ok(None) => {}
+                result => {
+                    self.startup = None;
+                    if !matches!(result, Ok(Some(status)) if status.success()) {
+                        self.error = Some("Kiểm tra LANStream và các cổng PCM".into());
+                    }
+                    changed = true;
+                }
+            }
+        }
+        let cards = health::read_cards();
+        if cards != self.health {
+            self.health = cards;
+            changed = true;
+        }
         for (i, slot) in SLOTS.into_iter().enumerate() {
             let running = profile_window_running(slot);
             if self.running[i] != running {
@@ -215,6 +238,40 @@ impl ControlCenter {
     }
 
     fn open_missing(&mut self, cx: &mut Context<Self>) {
+        if self.startup.is_some() {
+            return;
+        }
+        #[cfg(windows)]
+        if let Ok(exe) = std::env::current_exe()
+            && std::env::var_os("LOCALAPPDATA").is_some_and(|base| {
+                PathBuf::from(base)
+                    .join("Programs/LANStream/LANStream.exe")
+                    .is_file()
+            })
+        {
+            use std::os::windows::process::CommandExt;
+            let shell = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_default())
+                .join("System32/WindowsPowerShell/v1.0/powershell.exe");
+            match Command::new(shell)
+                .args([
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    include_str!("../../../../scripts/start_live_profiles.ps1"),
+                ])
+                .env("TP_CONTROL_CENTER", &exe)
+                .creation_flags(0x08000000)
+                .spawn()
+            {
+                Ok(child) => {
+                    self.startup = Some(child);
+                    self.error = None;
+                }
+                Err(_) => self.error = Some("Không mở được bộ ba phiên".into()),
+            }
+            cx.notify();
+            return;
+        }
         for (i, slot) in SLOTS.into_iter().enumerate() {
             if !self.running[i] {
                 self.open(slot, cx);
@@ -415,12 +472,15 @@ impl ControlCenter {
     }
 
     fn render_card(&self, slot: u8, running: bool, cx: &mut Context<Self>) -> impl IntoElement {
-        let status_text = if running {
-            "Đang chạy"
+        let card = &self.health[usize::from(slot - 1)];
+        let status_text = if running { card.status } else { "Chưa mở" };
+        let status_fg = if !running {
+            MUTED
+        } else if card.warning {
+            WARN
         } else {
-            "Chưa mở"
+            OK
         };
-        let status_fg = if running { OK } else { MUTED };
         let status_bg = if running { OK_SOFT } else { 0x1a2130 };
         let open_button = if running {
             Button::new(("profile-focus", slot as usize))
@@ -498,7 +558,19 @@ impl ControlCenter {
                                 div()
                                     .text_size(px(15.))
                                     .text_color(rgb(MUTED))
-                                    .child(format!("Phiên {slot}")),
+                                    .child(card.output.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(14.))
+                                    .text_color(rgb(MUTED))
+                                    .child(card.source.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(14.))
+                                    .text_color(rgb(MUTED))
+                                    .child(card.link.clone()),
                             ),
                     ),
             )
@@ -506,7 +578,7 @@ impl ControlCenter {
     }
 
     fn render_footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let all_running = self.running.iter().all(|r| *r);
+        let starting = self.startup.is_some();
         let update_failed = matches!(self.updates.state(), UpdateState::Failed { .. });
         h_flex()
             .w_full()
@@ -523,20 +595,21 @@ impl ControlCenter {
                     .child(match &self.error {
                         Some(err) => err.clone(),
                         None if update_failed => "Không cập nhật được — bấm Thử lại".to_string(),
-                        None => "Mỗi hồ sơ một cửa sổ riêng".to_string(),
+                        None => "Kiểm tra hình và tiếng trước khi bấm LIVE".to_string(),
                     }),
             )
             .child(
                 Button::new("open-all")
                     .secondary()
                     .large()
-                    .label(if all_running {
-                        "Đã mở cả 3"
+                    .disabled(starting)
+                    .label(if starting {
+                        "Đang kết nối…"
                     } else {
-                        "Mở cả 3"
+                        "Mở 3 phiên + LAN"
                     })
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        if !all_running {
+                        if !starting {
                             this.open_missing(cx);
                         }
                     })),

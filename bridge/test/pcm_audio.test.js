@@ -5,6 +5,18 @@ const assert = require('node:assert/strict');
 const net = require('node:net');
 const pcm = require('../app/runtime/pcm_audio.js');
 
+test('router fallback works without a device, custom base or global state', () => {
+  const old = process.env.TTL_PROFILE_SLOT;
+  delete process.env.TTL_PROFILE_SLOT;
+  try {
+    for (const slot of [1, 2, 3]) {
+      assert.equal(pcm.resolveRouterEndpoint(slot).port, 47610 + slot);
+    }
+  } finally {
+    if (old !== undefined) process.env.TTL_PROFILE_SLOT = old;
+  }
+});
+
 // Pure PCM payload (frames*2 f32 LE) as the receiver passes to peakOfPacket/UpdatePCM.
 function payload(samples) {
   const buf = Buffer.alloc(samples.length * 4);

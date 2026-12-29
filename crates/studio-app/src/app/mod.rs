@@ -84,6 +84,7 @@ use studio_core::session_import::{
 };
 
 mod accounts;
+mod balance;
 mod diagnostics;
 mod discord;
 use discord::DiscordUi;
@@ -306,6 +307,23 @@ impl eframe::App for StudioLiteApp {
             fullscreen_game_foreground,
             busy_or_polling,
         });
+        self.gpu_balance.syncing = self.stream_sync_status.is_some();
+        self.gpu_balance.new_drops = self.health_drop_delta;
+        self.gpu_balance.update(
+            ctx.input(|i| i.focused),
+            self.is_live,
+            self.telemetry_gpu_pct,
+            self.telemetry_cpu_pct,
+            self.telemetry_fps,
+            self.telemetry_bitrate_kbps,
+            self.telemetry_drops,
+            self.telemetry_delay_ms,
+        );
+        if self.gpu_balance.max_dim > 0 {
+            effective_cadence.max_preview_dim = effective_cadence
+                .max_preview_dim
+                .min(self.gpu_balance.max_dim);
+        }
         if self.is_live && self.active_drag.is_none() {
             effective_cadence.limit_preview_cpu(self.telemetry_cpu_pct, any_studio_focused);
         }

@@ -469,9 +469,10 @@ function normalizeStartStreamConfig(params = {}, resolvedVideoCodec, resolvedAud
     bitrate: Math.max(32, Math.round(audioBitrate)),
   };
 
-  // Use ABR_SENSITIVE (2) with a wider 30% minimum bitrate floor so MediaSDK sheds bitrate
-  // rapidly during signal dips before TCP/FLV send queues accumulate multi-second delay.
-  const floorBitrate = Math.max(400, Math.round(streamCfg.videoCodec.bitrate * 0.3));
+  // Match the Rust controller on initial LIVE start and reconnect.
+  const autoLive = Number(params.width) === 1920 && Number(params.height) === 1080 && Number(params.fps) === 60;
+  const floorBitrate = autoLive ? Math.min(8000, streamCfg.videoCodec.bitrate)
+    : Math.max(400, Math.round(streamCfg.videoCodec.bitrate * 0.3));
   if (!streamCfg.strategy || typeof streamCfg.strategy !== 'object') {
     streamCfg.strategy = {
       strategy: 2, // ABR_SENSITIVE
@@ -484,7 +485,7 @@ function normalizeStartStreamConfig(params = {}, resolvedVideoCodec, resolvedAud
       streamCfg.strategy.strategy = 2; // ABR_SENSITIVE
     }
     const curMin = Number(streamCfg.strategy.minBitrate);
-    if (!Number.isFinite(curMin) || curMin <= 0 || curMin > floorBitrate) {
+    if (autoLive || !Number.isFinite(curMin) || curMin <= 0 || curMin > floorBitrate) {
       streamCfg.strategy.minBitrate = floorBitrate;
     }
     if (!Number.isFinite(Number(streamCfg.strategy.offset))) {

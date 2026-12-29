@@ -85,6 +85,7 @@ const {
   resolveLiveCameraDevice,
   describeCameraCreateFailure,
   buildCameraCreateParam,
+  isLanStreamCapture,
   shouldRestartMediaOnActive,
   buildFavCreateParam,
   buildRecordStreamConfig,
@@ -2096,6 +2097,7 @@ async function createVisualForLayer(layer, canvasW, canvasH, fps, liveSources = 
       }
     }
     const hadEnumeratedFormats = videoCapFormats.length > 0;
+    const lockedCamera = isLanStreamCapture(payload) || isLanStreamCapture(videoDevice);
     let createParam = buildCameraCreateParam(layer, videoCapFormats, videoDevice);
     let sourceWidth = Math.abs(Number(createParam.videoCapFormat?.size?.x) || 1280);
     let sourceHeight = Math.abs(Number(createParam.videoCapFormat?.size?.y) || 720);
@@ -2117,6 +2119,7 @@ async function createVisualForLayer(layer, canvasW, canvasH, fps, liveSources = 
       }
     }
     if (!res?.visualId || res.visualId === '0') {
+      if (lockedCamera) throw new Error('Cannot open LANStream at 1920x1080 60 FPS.');
       // WDM/AVStream FORMAT_VideoInfo2 virtual cameras (such as Iriun Webcam) are rejected by
       // dshow_visual_source.dll VideoInputPin::CheckMediaType; open them via Chromium MediaFoundation.
       try {
@@ -2129,10 +2132,16 @@ async function createVisualForLayer(layer, canvasW, canvasH, fps, liveSources = 
         throw new Error(describeCameraCreateFailure(res, hadEnumeratedFormats));
       }
     }
-    if (!hadEnumeratedFormats) {
+    if (!hadEnumeratedFormats || lockedCamera) {
       const info = await callMediaSdk('ls_camera.GetCameraInfo', { visualId: res.visualId }, 2500).catch(err => { debugBridgeCatch('ls_camera.GetCameraInfo', err); return null; });
       const actualW = Math.abs(Number(info?.sourceInfo?.videoCapFormat?.size?.x) || 0);
       const actualH = Math.abs(Number(info?.sourceInfo?.videoCapFormat?.size?.y) || 0);
+      const actualRate = Number(info?.sourceInfo?.videoCapFormat?.rate);
+      if (lockedCamera && ((actualW && actualW !== 1920) || (actualH && actualH !== 1080) ||
+          (actualRate > 0 && Math.abs(actualRate - 60) > 0.01))) {
+        await callMediaSdk('ls_visual.Remove', { visualIds: [res.visualId] }).catch(() => {});
+        throw new Error('LANStream negotiated a mode other than 1920x1080 60 FPS.');
+      }
       if (actualW >= 16 && actualH >= 16 && (actualW !== sourceWidth || actualH !== sourceHeight)) {
         sourceWidth = actualW;
         sourceHeight = actualH;

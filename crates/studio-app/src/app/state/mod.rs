@@ -241,6 +241,7 @@ pub(in crate::app) enum WorkerMsg {
     StreamSyncState(Option<String>),
     LiveSample(diagnostics::Sample),
     TelemetryTick {
+        sent_fps: Option<f64>,
         send_bitrate_kbps: f64,
         enc_fps: f64,
         total_drops: i64,
@@ -1070,6 +1071,7 @@ pub struct StudioLiteApp {
     pub(in crate::app) telemetry_drops: i64,
     pub(in crate::app) telemetry_delay_ms: i64,
     pub(in crate::app) telemetry_cpu_pct: f64,
+    pub(in crate::app) gpu_balance: crate::app::balance::Balance,
     pub(in crate::app) preview_load_until: Instant,
     pub(in crate::app) telemetry_gpu_pct: f64,
     pub(in crate::app) stream_sync_status: Option<String>,
@@ -1476,6 +1478,7 @@ impl StudioLiteApp {
             telemetry_drops: 0,
             telemetry_delay_ms: 0,
             telemetry_cpu_pct: 0.0,
+            gpu_balance: Default::default(),
             preview_load_until: Instant::now(),
             telemetry_gpu_pct: 0.0,
             stream_sync_status: None,

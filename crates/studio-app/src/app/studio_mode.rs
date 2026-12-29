@@ -1,16 +1,60 @@
 use super::*;
 use crate::obs_model::{TP_LOCKED_FPS, TP_LOCKED_HEIGHT, TP_LOCKED_WIDTH, canonical_avatar_key};
 
-// tiktokTP is hard-locked to 1920x1080 @ 60 FPS. The adaptive ladder must never resize the
-// MediaSDK Program canvas or lower its frame clock during LIVE; only the outgoing bitrate may
-// change. The upstream generic ladder jumps from the 1080p60 gear straight to the 720p30 gear
-// (2500 kbps) whenever CPU hits 90%. Keeping 1080p60 at 2500 kbps looked blurry, so this fork
-// uses its own gentle ladder that only reacts to real encoder FPS loss or an upload collapse:
-// 8000 -> 6000 -> 4500 -> 4000 kbps (never below 4 Mbps for 1080p60), then climbs back to the
-// configured bitrate after a sustained healthy period.
-const LIVE_ADAPT_MIN_BITRATE_KBPS: i32 = 4000;
-const LIVE_ADAPT_HEALTHY_SAMPLES: u32 = 10; // 10 x 3 s telemetry samples = 30 s healthy
-const LIVE_ADAPT_MIN_INTERVAL: Duration = Duration::from_secs(45);
+// SDK counters can be decimal strings. A failed statistics RPC is not a zero-rate frame.
+fn video_blocked(rtmp: &Value, previous: &mut Option<i64>) -> bool {
+    let count = rtmp.get("totalVideoPackets").map(parse_json_i64);
+    let blocked = previous.is_some()
+        && *previous == count
+        && rtmp["videoSendFps"].as_f64() == Some(0.)
+        && rtmp["videoSendBitrate"].as_f64() == Some(0.)
+        && rtmp["sendBitrate"].as_f64().is_some_and(|v| v < 400.);
+    *previous = count;
+    blocked
+}
+
+#[test]
+fn audio_only_requires_corroborating_video_counters() {
+    let mut prev = None;
+    let mut r =
+        json!({"totalVideoPackets":"100","videoSendFps":0,"videoSendBitrate":0,"sendBitrate":192});
+    assert!(!video_blocked(&r, &mut prev));
+    assert!(video_blocked(&r, &mut prev));
+    r["totalVideoPackets"] = json!("106");
+    assert!(!video_blocked(&r, &mut prev));
+    assert!(!video_blocked(&Value::Null, &mut prev));
+}
+
+fn live_rates(rtmp: &Value) -> Option<(f64, f64)> {
+    fn number(v: &Value) -> Option<f64> {
+        v.as_f64()
+            .or_else(|| v.as_str()?.parse().ok())
+            .filter(|x| x.is_finite() && *x >= 0.)
+    }
+    Some((number(&rtmp["sendBitrate"])?, number(&rtmp["videoEncFps"])?))
+}
+
+#[test]
+fn distinguishes_unavailable_and_zero_traffic() {
+    assert_eq!(live_rates(&json!({})), None);
+    assert_eq!(
+        live_rates(&json!({"sendBitrate":"NaN","videoEncFps":60})),
+        None
+    );
+    assert_eq!(
+        live_rates(&json!({"sendBitrate":"0","videoEncFps":0})),
+        Some((0., 0.))
+    );
+    assert_eq!(
+        live_rates(&json!({"sendBitrate":"11234","videoEncFps":59.9})),
+        Some((11234., 59.9))
+    );
+}
+
+// Keep the video target within the 1080p60 quality range, including after reconnect.
+const LIVE_ADAPT_MIN_BITRATE_KBPS: i32 = 8000;
+const LIVE_ADAPT_HEALTHY_SAMPLES: u32 = 10;
+const LIVE_ADAPT_MIN_INTERVAL: Duration = Duration::from_secs(15);
 
 fn live_bitrate_floor_kbps(target_kbps: i32) -> i32 {
     let target = target_kbps.max(1);
@@ -50,7 +94,7 @@ fn live_bitrate_reconfig(
     action: &str,
 ) -> AutoAdaptDecision {
     let (width, height, fps) = dimensions;
-    let min_bitrate_kbps = (bitrate_kbps / 2).max(500);
+    let min_bitrate_kbps = live_bitrate_floor_kbps(bitrate_kbps);
     AutoAdaptDecision {
         action: action.to_string(),
         reason: reason.to_string(),
@@ -641,13 +685,12 @@ impl StudioLiteApp {
         let width = TP_LOCKED_WIDTH;
         let height = TP_LOCKED_HEIGHT;
         let fps = TP_LOCKED_FPS;
-        let bitrate_kbps = self.profile.bitrate_kbps;
+        let bitrate_kbps = crate::obs_model::LIVE_AUTO_MAX_KBPS;
         let audio_bitrate_kbps = self.profile.audio_bitrate_kbps;
         let video_codec_name = self.profile.video_codec_name.clone();
         let preview_enabled = self.profile.preview_enabled;
         let compact_preview = self.profile.compact_display();
         let uid = self.uid.clone();
-        let auto_adapt_on = self.profile.auto_adapt_enabled;
 
         let prog_idx = self.program_scene_idx_safe();
         let prog_scene_id = self
@@ -873,6 +916,9 @@ impl StudioLiteApp {
             let cur_h = height;
             let cur_fps = fps;
             let mut cur_br = bitrate_kbps;
+            let mut previous_drops = None;
+            let mut native_retries = 0u32;
+            let mut packet_count = None;
             let mut adapt_stress_streak: u32 = 0;
             let mut adapt_healthy_streak: u32 = 0;
             let mut last_reconfig_at = Instant::now() - Duration::from_secs(60);
@@ -923,21 +969,44 @@ impl StudioLiteApp {
                     }
                     let rtmp = &stats["rtmp"];
                     let perf = &stats["perf"];
-                    let send_br = rtmp["sendBitrate"].as_f64().unwrap_or(0.0);
-                    let enc_fps = rtmp["videoEncFps"].as_f64().unwrap_or(0.0);
+                    // Give SDK fallback time to switch transport before stopping the stream.
+                    if stats["reconnecting"] == true && native_retries < 2 {
+                        native_retries += 1;
+                        let _ = tx.send(WorkerMsg::StreamSyncState(Some(
+                            "Đang chuyển đường truyền".into(),
+                        )));
+                        continue;
+                    }
+                    if native_retries > 0 {
+                        let _ = tx.send(WorkerMsg::StreamSyncState(None));
+                    }
+                    if stats["reconnecting"] != true {
+                        native_retries = 0;
+                    }
+                    let rates = live_rates(rtmp);
+                    if rates.is_none() && is_streaming_now && stats["reconnecting"] != true {
+                        adapt_stress_streak = 0;
+                        adapt_healthy_streak = 0;
+                        studio_core::diagnostic_log::error("live/stats", "missing output counters");
+                        continue;
+                    }
+                    let is_streaming_now = is_streaming_now && stats["reconnecting"] != true;
+                    let (send_br, enc_fps) = rates.unwrap_or_default();
                     let drops = parse_json_i64(&rtmp["totalDrops"]).max(0);
                     let delay_ms = parse_json_i64(&rtmp["packageDelayMs"]).max(0);
 
+                    let video_idle = video_blocked(rtmp, &mut packet_count);
                     let action = sync_monitor.evaluate(
                         is_streaming_now,
                         delay_ms,
-                        send_br,
-                        enc_fps,
+                        if video_idle { 0. } else { send_br },
+                        if video_idle { 0. } else { enc_fps },
                         last_resync_at.elapsed().as_secs(),
                         last_err,
                     );
                     let sample = diagnostics::Sample::new(elapsed, output, &stats, &action);
-                    let stalled = !is_streaming_now
+                    let stalled = video_idle
+                        || !is_streaming_now
                         || enc_fps < 1.0
                         || send_br <= 0.0
                         || !last_err.is_empty();
@@ -1008,6 +1077,12 @@ impl StudioLiteApp {
                                 Some(Ok(resp)) => {
                                     optimize_bridge_response_pids(&resp);
                                     sync_monitor.record_resync_attempt(true);
+                                    native_retries = 0;
+                                    previous_drops = None;
+                                    packet_count = None;
+                                    adapt_healthy_streak = 0;
+                                    adapt_stress_streak = 0;
+                                    last_reconfig_at = Instant::now();
                                     last_resync_at = Instant::now();
                                     let _ = tx.send(WorkerMsg::StreamSyncState(None));
                                     continue;
@@ -1045,15 +1120,25 @@ impl StudioLiteApp {
                     let mut applied_adapt = None;
                     let fps_stressed =
                         cur_fps > 0 && enc_fps > 0.5 && enc_fps < (cur_fps as f64) * 0.82;
-                    let genuinely_stressed = is_live_stream_genuinely_stressed(
-                        enc_fps, cur_fps, cpu_pct, send_br, cur_br,
-                    );
+                    let dropping = previous_drops
+                        .replace(drops)
+                        .is_some_and(|last| drops > last);
+                    let congested = dropping || delay_ms >= 900;
+                    // Quiet VBR scenes can send little data without any congestion.
+                    let genuinely_stressed = congested
+                        || ((fps_stressed || delay_ms >= 500)
+                            && is_live_stream_genuinely_stressed(
+                                enc_fps, cur_fps, cpu_pct, send_br, cur_br,
+                            ));
                     if genuinely_stressed {
                         adapt_stress_streak = adapt_stress_streak.saturating_add(1);
                         adapt_healthy_streak = 0;
                     } else {
                         adapt_stress_streak = 0;
                         let recovery_healthy = cur_br < bitrate_kbps
+                            && delay_ms < 500
+                            && send_br > 0.0
+                            && is_streaming_now
                             && enc_fps > 0.5
                             && enc_fps >= (cur_fps as f64) * 0.97;
                         if recovery_healthy {
@@ -1063,10 +1148,9 @@ impl StudioLiteApp {
                         }
                     }
                     // Require 4 consecutive stressed 3s samples (~12s of real encoder FPS loss or
-                    // upload collapse) plus a 45s cooldown. CPU spikes while FPS stays at 60 are
+                    // upload collapse) plus a 15s cooldown. CPU spikes while FPS stays at 60 are
                     // ignored here: cutting bitrate would only blur the stream, not fix CPU load.
-                    if auto_adapt_on
-                        && adapt_stress_streak >= 4
+                    if adapt_stress_streak >= 4
                         && last_reconfig_at.elapsed() >= LIVE_ADAPT_MIN_INTERVAL
                         && let Some(decision) = plan_live_bitrate_downgrade(
                             output,
@@ -1101,8 +1185,7 @@ impl StudioLiteApp {
 
                     // Climb back toward the configured bitrate after 30s of full-FPS healthy
                     // streaming, so a transient overload never leaves the rest of the LIVE blurry.
-                    if auto_adapt_on
-                        && !genuinely_stressed
+                    if !genuinely_stressed
                         && cur_br < bitrate_kbps
                         && adapt_healthy_streak >= LIVE_ADAPT_HEALTHY_SAMPLES
                         && last_reconfig_at.elapsed() >= LIVE_ADAPT_MIN_INTERVAL
@@ -1132,6 +1215,7 @@ impl StudioLiteApp {
                     }
 
                     let _ = tx.send(WorkerMsg::TelemetryTick {
+                        sent_fps: rtmp["videoSendFps"].as_f64(),
                         send_bitrate_kbps: send_br,
                         enc_fps,
                         total_drops: drops,
@@ -1141,6 +1225,8 @@ impl StudioLiteApp {
                         adapt: applied_adapt,
                     });
                 } else {
+                    adapt_stress_streak = 0;
+                    adapt_healthy_streak = 0;
                     studio_core::diagnostic_log::error("live/stats", "failed");
                     let _ = tx.send(WorkerMsg::LiveSample(diagnostics::Sample::new(
                         elapsed,
@@ -1253,6 +1339,7 @@ impl StudioLiteApp {
         self.telemetry_drops = 0;
         self.telemetry_cpu_pct = 0.0;
         self.telemetry_gpu_pct = 0.0;
+        self.gpu_balance.sample_at = None;
         self.health_ticks = 0;
         self.health_prev_drops = None;
         self.health_drop_delta = 0;
@@ -1868,6 +1955,7 @@ impl StudioLiteApp {
                         });
                     self.telemetry_delay_ms = 0;
                     self.stream_sync_status = None;
+                    self.gpu_balance.sample_at = None;
                     self.health_ticks = 0;
                     self.health_prev_drops = None;
                     self.health_drop_delta = 0;
@@ -2050,6 +2138,7 @@ impl StudioLiteApp {
                     }
                 }
                 WorkerMsg::TelemetryTick {
+                    sent_fps,
                     send_bitrate_kbps,
                     enc_fps,
                     total_drops,
@@ -2061,6 +2150,8 @@ impl StudioLiteApp {
                     if !self.is_live {
                         continue;
                     }
+                    self.gpu_balance.sample_at = Some(Instant::now());
+                    self.gpu_balance.sent_fps = sent_fps;
                     self.telemetry_bitrate_kbps = send_bitrate_kbps;
                     self.telemetry_fps = enc_fps;
                     self.telemetry_delay_ms = delay_ms;
@@ -4012,40 +4103,19 @@ mod tests {
     #[test]
     fn live_adaptation_uses_gentle_bitrate_steps_and_keeps_locked_1080p60() {
         let (w, h) = (TP_LOCKED_WIDTH, TP_LOCKED_HEIGHT);
-        let current = (w, h, TP_LOCKED_FPS, 8000);
-        let first = plan_live_bitrate_downgrade(current, 8000, "perf").expect("first step");
-        assert_eq!((first.width, first.height, first.fps), (w, h, 60));
-        assert_eq!(first.bitrate_kbps, 6000);
-        assert_eq!(first.reason, "perf");
-        let strategy: Value = serde_json::from_str(&first.abr_strategy).unwrap();
-        assert_eq!(strategy["up"].as_i64(), Some(6000));
-        assert_eq!(strategy["down"].as_i64(), Some(3000));
-
-        // 8000 -> 6000 -> 4500 -> 4000 -> floor (never 2500 for 1080p60).
-        let second =
-            plan_live_bitrate_downgrade((w, h, 60, first.bitrate_kbps), 8000, "net").unwrap();
-        assert_eq!(second.bitrate_kbps, 4500);
-        assert_eq!(second.reason, "net");
-        let third =
-            plan_live_bitrate_downgrade((w, h, 60, second.bitrate_kbps), 8000, "perf").unwrap();
-        assert_eq!(third.bitrate_kbps, 4000);
-        assert!(
-            plan_live_bitrate_downgrade((w, h, 60, third.bitrate_kbps), 8000, "perf").is_none()
-        );
-
-        // Recovery climbs back toward the configured target and never overshoots it.
-        let up1 = plan_live_bitrate_recovery((w, h, 60, 4000), 8000).unwrap();
-        assert_eq!(up1.bitrate_kbps, 6000);
-        assert_eq!(up1.reason, "recover");
-        let up2 = plan_live_bitrate_recovery((w, h, 60, up1.bitrate_kbps), 8000).unwrap();
-        assert_eq!(up2.bitrate_kbps, 8000);
-        assert!(plan_live_bitrate_recovery((w, h, 60, 8000), 8000).is_none());
-
-        // Lower configured targets never get an artificial floor above the target.
-        assert_eq!(next_lower_bitrate_kbps(6000, 6000), Some(4500));
-        assert_eq!(next_lower_bitrate_kbps(2500, 2500), None);
-        assert_eq!(live_bitrate_floor_kbps(8000), 4000);
-        assert_eq!(live_bitrate_floor_kbps(2500), 2500);
+        let mut current = 12000;
+        for expected in [9000, 8000] {
+            let step = plan_live_bitrate_downgrade((w, h, 60, current), 12000, "net").unwrap();
+            assert_eq!((step.width, step.height, step.fps), (w, h, 60));
+            assert_eq!(step.bitrate_kbps, expected);
+            let abr: Value = serde_json::from_str(&step.abr_strategy).unwrap();
+            assert_eq!(abr["down"], 8000);
+            current = expected;
+        }
+        assert!(plan_live_bitrate_downgrade((w, h, 60, current), 12000, "net").is_none());
+        let up = plan_live_bitrate_recovery((w, h, 60, current), 12000).unwrap();
+        assert_eq!(up.bitrate_kbps, 12000);
+        assert!(plan_live_bitrate_recovery((w, h, 60, 12000), 12000).is_none());
     }
 
     #[test]

@@ -1796,6 +1796,21 @@ mod tests {
     }
 
     #[test]
+    fn live_zero_encoder_and_upload_recover_after_three_confirmed_samples() {
+        let mut mon = StreamSyncMonitor::default();
+        for _ in 0..2 {
+            assert_eq!(
+                mon.evaluate(true, 0, 0., 0., 60, ""),
+                StreamSyncAction::None
+            );
+        }
+        assert!(matches!(
+            mon.evaluate(true, 0, 0., 0., 60, ""),
+            StreamSyncAction::ResyncStream { .. }
+        ));
+    }
+
+    #[test]
     fn stream_sync_monitor_sheds_bitrate_on_mild_delay_and_resyncs_on_severe_backlog_or_drop() {
         let mut mon = StreamSyncMonitor::default();
         // Normal low delay: no action

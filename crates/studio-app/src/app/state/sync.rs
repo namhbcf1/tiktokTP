@@ -524,6 +524,7 @@ impl StudioLiteApp {
             } else {
                 interval
             };
+            let interval = interval.max(Duration::from_millis(self.gpu_balance.floor_ms));
             let now = Instant::now();
             let cw = self.profile.width;
             let ch = self.profile.height;
@@ -1332,26 +1333,6 @@ if ($d.ShowDialog() -eq 'OK') { Write-Output $d.FileName }
         self.mark_scene_dirty();
         if resized && self.studio_mode {
             self.trigger_scene_sync();
-        }
-    }
-
-    pub(in crate::app) fn apply_speedtest_recommendation(&mut self) {
-        let bps = self.profile.probe_upload_mbps * 1_000_000.0;
-        match recommend_profile(bps, self.profile.is_portrait) {
-            Ok(prof) => {
-                // tiktokTP never trades resolution or frame rate for upload headroom.
-                // The upload estimate may only tune the outgoing bitrate.
-                let _ = self.enforce_tp_output_lock();
-                self.profile.bitrate_kbps = prof.bitrate_kbps;
-                self.save_profile();
-                studio_core::diagnostic_log::live_sample(&format!(
-                    "bandwidth_preset bitrate_kbps={} output_locked=1920x1080@60",
-                    self.profile.bitrate_kbps
-                ));
-            }
-            Err(e) => {
-                self.error_banner = Some(e);
-            }
         }
     }
 

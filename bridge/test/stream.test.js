@@ -1322,6 +1322,7 @@ test('mediasdk.getStats skips GetDeviceInfo when idle and throttles GetDeviceInf
   state.isStreaming = true;
   const liveStats1 = await handlers['mediasdk.getStats']();
   assert.equal(liveStats1.isStreaming, true);
+  assert.equal(liveStats1.reconnecting, false);
   assert.equal(liveStats1.perf.gpuRate, 44);
   assert.equal(sdkCalls.filter((c) => c.method === 'ls_config.GetDeviceInfo').length, 1);
   assert.equal(monitorCalls.length, 1);
@@ -1359,6 +1360,14 @@ test('mediasdk.getStats skips GetDeviceInfo when idle and throttles GetDeviceInf
   perfPayload = { cpuRate: 22.5, memRate: 49, gpuRate: 71.5 };
   const mockPerfStats = await handlers['mediasdk.getStats']();
   assert.deepEqual(mockPerfStats.perf, { cpuRate: 22.5, memRate: 49, gpuRate: 71.5 });
+  for (const status of ['connecting', 'reconnecting']) {
+    state.lastStreamEvent = { status };
+    assert.equal((await handlers['mediasdk.getStats']()).reconnecting, true);
+    assert.equal((await handlers['mediasdk.getStats']({ streamId: 'other' })).reconnecting, false);
+  }
+  state.lastStreamEvent = { status: 'connected' };
+  assert.equal((await handlers['mediasdk.getStats']()).reconnecting, false);
+
 });
 
 test('cold-boot listSources({ includeCameras: false }) and browser_source runtime avoid eager camera or partition init', async () => {
@@ -1438,13 +1447,24 @@ test('cold-boot listSources({ includeCameras: false }) and browser_source runtim
   assert.equal(partitionCalls.length, 0);
 });
 
-test('LIVE rejects layout changes, FPS increases and stale adaptive requests before SDK calls', async () => {
+test('1080p60 LIVE starts and reconnects with the automatic 8 Mbps floor', () => {
+  for (const bitrateKbps of [8000, 9000, 12000]) {
+    const config = normalizeStartStreamConfig({
+      width: 1920, height: 1080, fps: 60, bitrateKbps,
+      streamConfig: { strategy: { strategy: 1, minBitrate: 2400 } },
+    });
+    assert.equal(config.strategy.minBitrate, 8000);
+    assert.equal(config.videoCodec.bitrate, bitrateKbps);
+  }
+});
+
+test('LIVE rejects layout changes, FPS changes and stale adaptive requests before SDK calls', async () => {
   const calls = [];
   const state = {activeStreamId:'live',canvasWidth:1080,canvasHeight:1920,canvasFps:30};
   const rpc = require('../app/rpc/stream.js')({state,callMediaSdk:async (method,data)=>calls.push([method,data])});
   const change = rpc['mediasdk.reconfigVideo'];
   const base = {streamId:'live',width:1080,height:1920,fps:30};
-  for (const patch of [{width:720,height:1280},{fps:60},{streamId:'old'}]) {
+  for (const patch of [{width:720,height:1280},{fps:60},{fps:25},{streamId:'old'}]) {
     await assert.rejects(change({...base,...patch}), /active canvas/);
   }
   assert.equal(calls.length,0);

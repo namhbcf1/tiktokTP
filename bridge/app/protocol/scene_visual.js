@@ -1149,10 +1149,15 @@ function describeCameraCreateFailure(res, hadEnumeratedFormats = true) {
 // Normalizes DirectShow virtual camera quirks (AvgTimePerFrame=0 -> rate=0, swapped Min/MaxFrameInterval,
 // negative top-down RGB biHeight) and provides an AV_CAPTURE_PRESET fallback when EnumFormats is empty
 // so pins without IAMStreamConfig::GetStreamCaps can still negotiate their default media type in Create.
+function isLanStreamCapture(device) {
+  return [device?.name, device?.id].some(value => /^LANStream Capture (Card|P[23])$/i.test(String(value || '').trim()));
+}
+
 function buildCameraCreateParam(layer = {}, formats = [], resolvedDevice = null) {
-  const width = Math.max(160, Math.round(Number(layer.sourceWidth) || 1280));
-  const height = Math.max(120, Math.round(Number(layer.sourceHeight) || 720));
-  const fps = Math.max(5, Math.min(120, Number(layer.cameraFps) || 30));
+  const locked = isLanStreamCapture(layer.payload) || isLanStreamCapture(resolvedDevice);
+  const width = locked ? 1920 : Math.max(160, Math.round(Number(layer.sourceWidth) || 1280));
+  const height = locked ? 1080 : Math.max(120, Math.round(Number(layer.sourceHeight) || 720));
+  const fps = locked ? 60 : Math.max(5, Math.min(120, Number(layer.cameraFps) || 30));
   const videoDevice = resolvedDevice
     ? sanitizeCameraDevice(resolvedDevice)
     : sanitizeCameraDevice(layer.payload || {});
@@ -1187,6 +1192,8 @@ function buildCameraCreateParam(layer = {}, formats = [], resolvedDevice = null)
       maxRate = fps;
     }
 
+    // DirectShow reports 60 fps as 60.0002 due to frame interval rounding.
+    if (locked && (w !== width || h !== height || Math.abs(rate - fps) > 0.01)) continue;
     // A 60 fps request should favor 720p60 over 1080p30, without penalizing 59.94 heavily.
     const cost =
       Math.abs(w / width - 1) +
@@ -1223,6 +1230,7 @@ function buildCameraCreateParam(layer = {}, formats = [], resolvedDevice = null)
   }
 
   if (!best) {
+    if (locked && formats?.length) throw new Error('LANStream requires 1920x1080 at 60 FPS. Check the virtual camera formats.');
     // Verified in dshow_visual_source.dll FindMatchingStreamCaps (0x1800395c6): format=0
     // (PIXEL_FORMAT_UNKNOWN) never matches GuidToMediaSdkPixelFormat, so default to NV12 (3).
     return {
@@ -1657,6 +1665,7 @@ module.exports = {
   cameraPresetForSize,
   describeCameraCreateFailure,
   buildCameraCreateParam,
+  isLanStreamCapture,
   cleanChromiumCameraLabel,
   matchChromiumVideoInputDevice,
   describeChromiumCameraError,

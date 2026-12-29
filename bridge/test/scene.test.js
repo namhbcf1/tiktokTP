@@ -417,6 +417,19 @@ test('resolveLiveCameraDevice rebinds stale USB monikers and OBS-imported camera
   assert.match(describeCameraCreateFailure({ reason: 5 }, true), /not found/i);
 });
 
+test('all LANStream slots override stale settings and reject lower modes', () => {
+  const low = { size: { x: 1600, y: 900 }, rate: 60, format: 3 };
+  const full = { size: { x: 1920, y: 1080 }, rate: 60.0002, format: 3 };
+  for (const slot of ['Card', 'P2', 'P3']) {
+    const layer = { payload: { name: 'LANStream Capture ' + slot }, sourceWidth: 1600, sourceHeight: 900, cameraFps: 30 };
+    const param = buildCameraCreateParam(layer, [low, full]);
+    assert.deepEqual(param.videoCapFormat, full);
+    assert.equal(param.limitFps, 60);
+    assert.deepEqual(buildCameraCreateParam(layer, []).videoCapFormat.size, full.size);
+    assert.throws(() => buildCameraCreateParam(layer, [low, { ...full, rate: 30 }]), /1920x1080/);
+  }
+});
+
 test('camera honors high frame rates but keeps full resolution when both modes meet the request', () => {
   const full = { size: { x: 1920, y: 1080 }, rate: 30, format: 6 };
   const fast = { size: { x: 1280, y: 720 }, rate: 59.94, format: 13 };

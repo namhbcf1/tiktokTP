@@ -142,8 +142,7 @@ pub const TP_LOCKED_WIDTH: i32 = 1920;
 pub const TP_LOCKED_HEIGHT: i32 = 1080;
 pub const TP_LOCKED_FPS: i32 = 60;
 
-/// Output ceilings of the one-click Low-End preset. Existing lower bitrate values are kept.
-pub const LOW_END_LIVE_BITRATE_KBPS: i32 = 1800;
+pub const LIVE_AUTO_MAX_KBPS: i32 = 12_000;
 pub const LOW_END_LIVE_AUDIO_KBPS: i32 = 128;
 
 impl ObsProfile {
@@ -182,6 +181,11 @@ impl ObsProfile {
             self.fps = TP_LOCKED_FPS;
             changed = true;
         }
+        if !self.auto_adapt_enabled || self.bitrate_kbps != LIVE_AUTO_MAX_KBPS {
+            self.auto_adapt_enabled = true;
+            self.bitrate_kbps = LIVE_AUTO_MAX_KBPS;
+            changed = true;
+        }
         if !self.lock_orientation {
             self.lock_orientation = true;
             changed = true;
@@ -194,11 +198,6 @@ impl ObsProfile {
     /// intentionally unchanged: hardware vs CPU depends on the machine.
     pub fn apply_low_end_live_settings(&mut self) {
         self.enforce_tp_output_lock();
-        self.bitrate_kbps = if self.bitrate_kbps <= 0 {
-            LOW_END_LIVE_BITRATE_KBPS
-        } else {
-            self.bitrate_kbps.min(LOW_END_LIVE_BITRATE_KBPS)
-        };
         self.audio_bitrate_kbps = if self.audio_bitrate_kbps <= 0 {
             LOW_END_LIVE_AUDIO_KBPS
         } else {
@@ -817,8 +816,12 @@ impl StreamSyncMonitor {
         }
 
         let delay = package_delay_ms.max(0);
-        let stalled = enc_fps >= 5.0 && send_bitrate_kbps < 80.0;
+        let stalled = (enc_fps >= 5.0 && send_bitrate_kbps < 80.0)
+            || (enc_fps <= 0.0 && send_bitrate_kbps <= 0.0);
 
+        if stalled || delay >= 800 {
+            self.healthy_streak = 0;
+        }
         if delay >= 4000 {
             self.delay_high_streak = self.delay_high_streak.saturating_add(1);
             self.healthy_streak = 0;
@@ -2319,7 +2322,7 @@ mod tests {
     }
 
     #[test]
-    fn low_end_preset_keeps_locked_1080p60_and_only_lowers_bitrates_and_preview_work() {
+    fn low_end_preset_keeps_locked_1080p60_and_keeps_automatic_video_bitrate() {
         let mut heavy = ObsProfile {
             fps: 60,
             bitrate_kbps: 8000,
@@ -2341,7 +2344,7 @@ mod tests {
                 heavy.bitrate_kbps,
                 heavy.audio_bitrate_kbps
             ),
-            (1920, 1080, 60, 1800, 128)
+            (1920, 1080, 60, 12000, 128)
         );
         assert!(heavy.low_power_preview);
         assert!(heavy.low_end_mode);
@@ -2382,7 +2385,7 @@ mod tests {
                 already_lighter.bitrate_kbps,
                 already_lighter.audio_bitrate_kbps
             ),
-            (60, 900, 96)
+            (60, 12000, 96)
         );
 
         let only_low_end = ObsProfile {
