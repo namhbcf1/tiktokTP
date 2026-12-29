@@ -56,6 +56,30 @@ const LIVE_ADAPT_MIN_BITRATE_KBPS: i32 = 8000;
 const LIVE_ADAPT_HEALTHY_SAMPLES: u32 = 10;
 const LIVE_ADAPT_MIN_INTERVAL: Duration = Duration::from_secs(15);
 
+// Optional receiver telemetry. Missing/stale motion never speeds up recovery.
+fn lan_motion() -> Option<u64> {
+    let slot = studio_core::bridge_client::active_profile_slot().clamp(1, 3);
+    let file = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
+        .join("TPHealth")
+        .join(format!("lan{slot}.json"));
+    if file.metadata().ok()?.modified().ok()?.elapsed().ok()? >= Duration::from_secs(4) {
+        return None;
+    }
+    let sample: serde_json::Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
+    if sample["video"] != true || sample["fps"].as_f64()? < 55.0 {
+        return None;
+    }
+    sample["motion"].as_u64()
+}
+
+fn recovery_samples(motion: Option<u64>, delay: i64) -> u32 {
+    if motion.is_some_and(|m| m >= 12) && delay < 250 {
+        6
+    } else {
+        LIVE_ADAPT_HEALTHY_SAMPLES
+    }
+}
+
 fn live_bitrate_floor_kbps(target_kbps: i32) -> i32 {
     let target = target_kbps.max(1);
     (target / 2).max(LIVE_ADAPT_MIN_BITRATE_KBPS).min(target)
@@ -1183,11 +1207,11 @@ impl StudioLiteApp {
                         last_reconfig_at = Instant::now();
                     }
 
-                    // Climb back toward the configured bitrate after 30s of full-FPS healthy
-                    // streaming, so a transient overload never leaves the rest of the LIVE blurry.
+                    // Recover faster on fast motion only after sustained healthy encoder output.
                     if !genuinely_stressed
                         && cur_br < bitrate_kbps
-                        && adapt_healthy_streak >= LIVE_ADAPT_HEALTHY_SAMPLES
+                        && adapt_healthy_streak >= 6
+                        && adapt_healthy_streak >= recovery_samples(lan_motion(), delay_ms)
                         && last_reconfig_at.elapsed() >= LIVE_ADAPT_MIN_INTERVAL
                         && let Some(decision) = plan_live_bitrate_recovery(output, bitrate_kbps)
                     {
@@ -4099,6 +4123,13 @@ impl StudioLiteApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ultra_motion_respects_backpressure() {
+        assert_eq!(recovery_samples(Some(15), 100), 6);
+        assert_eq!(recovery_samples(None, 0), 10);
+        assert_eq!(recovery_samples(Some(20), 400), 10);
+    }
 
     #[test]
     fn live_adaptation_uses_gentle_bitrate_steps_and_keeps_locked_1080p60() {

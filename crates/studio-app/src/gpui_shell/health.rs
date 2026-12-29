@@ -74,6 +74,8 @@ fn card(tp: &Value, lan: &Value, net: &Value, audio: &Value) -> Card {
         ("Trễ LIVE", true)
     } else if live && fps < 55. {
         ("FPS gửi thấp", true)
+    } else if live && kbps < 6000. && lan["motion"].as_u64().unwrap_or_default() >= 12 {
+        ("Cảnh động thiếu bitrate", true)
     } else if lan.is_null() {
         if live {
             ("Đang LIVE", false)
@@ -105,7 +107,12 @@ fn card(tp: &Value, lan: &Value, net: &Value, audio: &Value) -> Card {
     let source = if lan.is_null() {
         "Chưa có dữ liệu LAN".into()
     } else {
-        format!("LAN {source_fps:.0} FPS · {sound}")
+        let name = match (lan["sourceWidth"].as_u64(), lan["gpuScale"].as_bool()) {
+            (Some(2560), Some(true)) => "2K → FHD GPU",
+            (Some(2560), _) => "2K → FHD CPU",
+            _ => "LAN",
+        };
+        format!("{name} {source_fps:.0} FPS · {sound}")
     };
     let link = if live && fresh {
         format!("{delay} ms · Rớt {drops} hình")

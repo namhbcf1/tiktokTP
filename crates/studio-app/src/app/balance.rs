@@ -86,7 +86,12 @@ impl Balance {
             sessions += 1;
             stressed |= v["live"] == true
                 && (v["gpu"].as_f64().unwrap_or(0.) >= 85.
-                    || v["cpu"].as_f64().unwrap_or(0.) >= 85.);
+                    || v["cpu"].as_f64().unwrap_or(0.) >= 85.
+                    || (v["fresh"] == true
+                        && (v["newDrops"].as_i64().unwrap_or(0) > 0
+                            || v["sentFps"]
+                                .as_f64()
+                                .is_some_and(|fps| fps > 0.0 && fps < 55.0))));
         }
         if stressed {
             self.hot_until = Some(now + Duration::from_secs(12));
