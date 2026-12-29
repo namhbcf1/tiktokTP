@@ -2,7 +2,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {check}=require('../app/runtime/live_health');
-const ready={lan:{video:true,width:1920,height:1080,fps:60,audio:true},video:true,net:{ping:4,jitter:1,loss:0},router:{preferredPort:47611,port:47611,active:true,enabled:true,signal:true,micOn:true,mic:-25},pcm:true};
+const ready={lan:{video:true,width:1920,height:1080,fps:60,audio:true},video:true,net:{ping:4,jitter:1,loss:0},router:{preferredPort:47611,port:47611,active:true,enabled:true,connected:true,signal:true,micOn:true,mic:-25},pcm:true};
 test('healthy profile passes including mic and LAN',()=>assert.deepEqual(check(ready),{ok:true,errors:[],warnings:[]}));
 test('preflight blocks missing video, stale or muted PCM and missing LAN',()=>{
  for(const patch of [{video:false},{pcm:false},{muted:true},{lan:null},{router:null},{lan:{...ready.lan,fps:0}},{lan:{...ready.lan,audio:false}}])
@@ -27,4 +27,14 @@ test('compatible active router with missing PCM reports PCM',()=>{
  const v=check({...ready,pcm:false});
  assert.equal(v.ok,false);
  assert.deepEqual(v.errors,['tiktokTP chưa nhận dữ liệu PCM']);
+});
+test('compatible router with no PCM client reports the missing connection',()=>{
+ const v=check({...ready,router:{...ready.router,connected:false},pcm:false});
+ assert.equal(v.ok,false);
+ assert.deepEqual(v.errors,['tiktokTP chưa kết nối tới cổng PCM của TP Audio Router']);
+});
+test('PCM failure reason replaces the generic message when provided',()=>{
+ const v=check({...ready,pcm:false,pcmReason:'Router đã gửi PCM nhưng MediaSDK chưa nhận'});
+ assert.equal(v.ok,false);
+ assert.deepEqual(v.errors,['Router đã gửi PCM nhưng MediaSDK chưa nhận']);
 });

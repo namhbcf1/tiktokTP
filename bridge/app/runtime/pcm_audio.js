@@ -153,6 +153,13 @@ function createPcmAudioReceiver({
       appliedSpeexDb: 0,
       mdspGraphDir: '',
       routerPcm: true,
+      pcmFrames: 0,
+      pcmConnected: false,
+      pcmPackets: 0,
+      pcmLastPacketAt: 0,
+      pcmSocketConnected: false,
+      pcmEndpoint: '',
+      pcmLastError: '',
     };
     entry.stopRouterPcm = stop;
     if (state && state.audioChannelMap) state.audioChannelMap.set(clientId, entry);
@@ -173,6 +180,11 @@ function createPcmAudioReceiver({
     sock.on('connect', () => {
       connecting = false;
       lastError = '';
+      if (entry) {
+        entry.pcmSocketConnected = true;
+        entry.pcmEndpoint = `${connectHost}:${actualPort}`;
+        entry.pcmLastError = '';
+      }
       logger(`PCM audio P${slot}: connected to TP Audio Router ${connectHost}:${actualPort} audioId=${audioId}`);
     });
     sock.on('data', (chunk) => {
@@ -189,6 +201,10 @@ function createPcmAudioReceiver({
         lastPeak = peakOfPacket(pcm);
         lastPacketAt = Date.now();
         hasSignal = lastPeak > 0.0005;
+        if (entry) {
+          entry.pcmPackets += 1;
+          entry.pcmLastPacketAt = lastPacketAt;
+        }
         if (pending.length >= MAX_PENDING_PACKETS) pending.shift();
         pending.push(pcm);
       }
@@ -197,6 +213,11 @@ function createPcmAudioReceiver({
     sock.on('error', (err) => {
       connecting = false;
       lastError = String(err && err.message ? err.message : err);
+      if (entry) {
+        entry.pcmSocketConnected = false;
+        entry.pcmConnected = false;
+        entry.pcmLastError = lastError;
+      }
       if (socket === sock) socket = null;
       scheduleReconnect();
     });
@@ -205,6 +226,12 @@ function createPcmAudioReceiver({
       pending = [];
       lastPeak = 0;
       hasSignal = false;
+      if (entry) {
+        entry.pcmSocketConnected = false;
+        entry.pcmConnected = false;
+        entry.pcmPeak = 0;
+        entry.pcmSignal = false;
+      }
       if (!closed) setState({ pcmConnected: false, pcmPeak: 0, pcmSignal: false });
       connecting = false;
       if (socket === sock) socket = null;
@@ -246,6 +273,7 @@ function createPcmAudioReceiver({
           entry.pcmSignal = hasSignal;
           entry.pcmPeak = lastPeak;
           entry.pcmLastPacketAt = lastPacketAt;
+          entry.pcmLastError = '';
           setState({});
         }
         if (state && state.activeAudioIds && audioId && !state.activeAudioIds.includes(audioId)) {
@@ -254,6 +282,10 @@ function createPcmAudioReceiver({
       })
       .catch((err) => {
         lastError = String(err && err.message ? err.message : err);
+        if (entry) {
+          entry.pcmConnected = false;
+          entry.pcmLastError = lastError;
+        }
         // SDK rejected the frame (e.g. channel closing): stop pumping until reconnect.
       })
       .finally(() => {

@@ -10,7 +10,7 @@ function read(name,age=5500) {
     return JSON.parse(fs.readFileSync(file,'utf8'));
   } catch { return null; }
 }
-function check({lan,net,router,pcm,muted,video}) {
+function check({lan,net,router,pcm,muted,video,pcmReason}) {
   const errors=[], warnings=[];
   if (!video || !lan?.video || lan.width!==1920 || lan.height!==1080 || !(lan.fps>0))
     errors.push('Chưa có hình LANStream 1080p đang chạy');
@@ -25,9 +25,10 @@ function check({lan,net,router,pcm,muted,video}) {
   else if (port === 0) errors.push('TP Audio Router chưa mở được cổng PCM');
   else if (!router.enabled) errors.push('Kênh game đang tắt trong TP Audio Router');
   else if (!router.active) errors.push('TP Audio Router chưa nhận tiếng game từ LANStream');
+  else if (router.connected === false) errors.push('tiktokTP chưa kết nối tới cổng PCM của TP Audio Router');
   else routerReady = true;
   if (muted) errors.push('Kênh PCM đang tắt tiếng trong tiktokTP');
-  else if (!pcm && routerReady) errors.push('tiktokTP chưa nhận dữ liệu PCM');
+  else if (!pcm && routerReady) errors.push(pcmReason || 'tiktokTP chưa nhận dữ liệu PCM');
   if (router && !router.signal) warnings.push('Game đang im lặng');
   if (router?.micOn && router.mic<=-68) warnings.push('Chưa thấy tín hiệu mic');
   if (net?.loss>=3 || net?.jitter>8 || net?.ping>35) warnings.push('Mạng dao động');
@@ -42,11 +43,21 @@ async function beforeLive(state,layers,channels) {
   const ch=channels.find(c=>c.device?.routerPcm || String(c.device?.id||'').startsWith('pcm://'));
   const entry=ch && state.audioChannelMap.get(String(ch.id));
   const first=entry?.pcmFrames||0;
-  const end=Date.now()+5500;
+  const firstPackets=entry?.pcmPackets||0;
+  const end=Date.now()+12000;
   let result;
   do {
-    const pcm=entry?.pcmConnected && entry.pcmFrames>first && Date.now()-entry.pcmLastPacketAt<1500;
-    result=check({lan:read('lan'+n),net:read('net'+n),router:read('router')?.slots?.[n-1],pcm,
+    const packets=entry?.pcmPackets||0;
+    const fresh=Boolean(entry?.pcmLastPacketAt && Date.now()-entry.pcmLastPacketAt<1500);
+    const pcm=entry?.pcmConnected && entry.pcmFrames>first && fresh;
+    let pcmReason='';
+    if (!entry) pcmReason='Không tìm thấy kênh Router PCM trong profile P'+n;
+    else if (entry.pcmLastError) pcmReason='MediaSDK chưa nhận PCM: '+entry.pcmLastError;
+    else if (!entry.pcmSocketConnected) pcmReason='tiktokTP chưa kết nối được Router PCM'+(entry.pcmEndpoint?' ('+entry.pcmEndpoint+')':'');
+    else if (packets<=firstPackets) pcmReason='Router chưa gửi gói PCM tới tiktokTP'+(entry.pcmEndpoint?' ('+entry.pcmEndpoint+')':'');
+    else if (!(entry.pcmFrames>first)) pcmReason='Router đã gửi PCM nhưng MediaSDK chưa nhận';
+    else if (!fresh) pcmReason='Router ngừng gửi PCM';
+    result=check({lan:read('lan'+n),net:read('net'+n),router:read('router')?.slots?.[n-1],pcm,pcmReason,
       muted:ch?.muted || Number(ch?.volume)===0,
       video:cams.every(l=>String(l.payload.name||l.payload.id).trim().toLowerCase()===expected.toLowerCase() &&
         state.visualLayerMap.get(String(l.id))?.visualId)});
